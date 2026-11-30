@@ -1,0 +1,104 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function profile() { return get(userPath(request.auth.uid)).data; }
+    function hasProfile() { return signedIn() && exists(userPath(request.auth.uid)); }
+    function roleIs(r) { return hasProfile() && profile().role == r && profile().status != 'disabled'; }
+    function isAdmin() { return roleIs('admin'); }
+    function isOffice() { return roleIs('office'); }
+    function isLeadman() { return roleIs('leadman'); }
+    function isClient() { return roleIs('client'); }
+    function isAdminOffice() { return isAdmin() || isOffice(); }
+    function isParticipant(data) { return signedIn() && request.auth.uid in data.participants; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin() || isOffice());
+      allow create: if (isAdmin() && request.resource.data.role in ['admin','office','leadman','client']) || (isOffice() && request.resource.data.role == 'client');
+      allow update: if isAdmin() || (isOffice() && resource.data.role == 'client' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])) || (signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','phone','address','updatedAt']));
+      allow delete: if isAdmin() && uid != request.auth.uid;
+    }
+
+    match /inventory/{id} {
+      allow read: if isAdminOffice() || isLeadman();
+      allow create, update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+    match /clients/{uid} {
+      allow read: if isAdminOffice() || (signedIn() && request.auth.uid == uid);
+      allow create: if isAdminOffice() && request.resource.data.clientUid is string;
+      allow update: if isAdminOffice() || (signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone','address','updatedAt']));
+      allow delete: if isAdmin();
+    }
+    match /siteAssignments/{id} {
+      allow read: if isAdminOffice() || (isLeadman() && resource.data.assignedLeadmanUid == request.auth.uid);
+      allow create, update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+    match /leadmanReports/{id} {
+      allow read: if isAdminOffice() || (isLeadman() && resource.data.submittedBy == request.auth.uid);
+      allow create: if isLeadman() && request.resource.data.submittedBy == request.auth.uid;
+      allow update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+    match /dutyRecords/{id} {
+      allow read: if isAdminOffice() || (isLeadman() && resource.data.leadmanUid == request.auth.uid);
+      allow create: if isLeadman() && request.resource.data.leadmanUid == request.auth.uid;
+      allow update: if isAdminOffice() || (isLeadman() && resource.data.leadmanUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','checkOutAt']));
+      allow delete: if isAdmin();
+    }
+    match /leadmanLocations/{uid} {
+      allow read: if isAdminOffice() || (signedIn() && request.auth.uid == uid);
+      allow create, update: if isLeadman() && request.auth.uid == uid && request.resource.data.leadmanUid == uid;
+      allow delete: if isAdmin();
+    }
+    match /borrowRecords/{id} {
+      allow read: if isAdminOffice() || (isLeadman() && resource.data.borrowedByUid == request.auth.uid);
+      allow create: if isAdminOffice() || (isLeadman() && request.resource.data.borrowedByUid == request.auth.uid && request.resource.data.status == 'Requested');
+      allow update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+    match /returnRecords/{id} {
+      allow read: if isAdminOffice() || (isLeadman() && resource.data.returnedByUid == request.auth.uid);
+      allow create: if isAdminOffice() || (isLeadman() && request.resource.data.returnedByUid == request.auth.uid);
+      allow update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+    match /conversations/{conversationId} {
+      allow read: if isAdminOffice() || isParticipant(resource.data) || (isClient() && resource.data.clientUid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid
+        && request.auth.uid in request.resource.data.participants
+        && ((request.resource.data.type == 'client' && (isClient() || isAdminOffice()))
+          || (request.resource.data.type == 'internal' && isAdminOffice())
+          || (request.resource.data.type == 'field' && isLeadman()));
+      allow update: if (isAdminOffice() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage','updatedAt','status'])) || (isParticipant(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage','updatedAt']));
+      allow delete: if isAdmin();
+      match /messages/{messageId} {
+        function parent() { return get(/databases/$(database)/documents/conversations/$(conversationId)).data; }
+        allow read: if isAdminOffice() || (signedIn() && request.auth.uid in parent().participants);
+        allow create: if signedIn() && request.resource.data.senderUid == request.auth.uid
+          && (isAdminOffice() || request.auth.uid in parent().participants) && request.resource.data.message is string;
+        allow update, delete: if false;
+      }
+    }
+    match /notifications/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userUid == request.auth.uid);
+      allow create: if isAdminOffice();
+      allow update: if isAdmin() || (signedIn() && resource.data.userUid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']));
+      allow delete: if isAdmin();
+    }
+    match /activityLogs/{id} {
+      allow read: if isAdmin();
+      allow create: if signedIn() && request.resource.data.actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+    match /serviceHistory/{id} {
+      allow read: if isAdminOffice() || (isClient() && resource.data.clientUid == request.auth.uid);
+      allow create, update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+  }
+}

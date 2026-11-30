@@ -1,0 +1,1 @@
+KLEENSURE project starter generated for the requesting user. Review third-party library licenses (Firebase SDK, Vite, Wrangler, jose) before redistribution.

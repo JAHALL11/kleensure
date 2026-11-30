@@ -1,0 +1,24 @@
+KLEENSURE — NO NPM INSTALL REQUIRED FOR LOCAL FRONTEND TESTING
+
+1. Extract this folder.
+2. Open it in VS Code.
+3. Start the site in either of these ways:
+
+   OPTION A — Windows launcher
+   Double-click START-KLEENSURE.bat
+   It uses Python's built-in http.server if Python is installed.
+
+   OPTION B — VS Code Live Server
+   Right-click index.html > Open with Live Server.
+   Open /auth/auth-login.html in the served site.
+
+4. Login URL for the Python launcher:
+   http://localhost:5500/auth/auth-login.html
+
+IMPORTANT:
+- Do not double-click an HTML file (file://). Browser JavaScript modules require an HTTP server.
+- The Firebase SDK is loaded from Google's Firebase CDN, so internet access is required.
+- No npm install, Vite, or node_modules folder is needed for local frontend testing.
+- For Cloudflare Pages static deployment, use a no-build/static deployment: upload this project's files as assets or deploy the repository with no build command and the project root as output directory.
+- Firestore rules and index definitions are in firestore.rules and firestore.indexes.json. Publish the rules from Firebase Console > Firestore Database > Rules, or use Firebase CLI if you already have it installed.
+- The optional Cloudflare Worker source is in worker/src/index.js. It has no third-party JavaScript dependency, but deploying it still requires the Cloudflare dashboard or Wrangler.

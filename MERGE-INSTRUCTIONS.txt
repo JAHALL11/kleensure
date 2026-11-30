@@ -1,0 +1,21 @@
+KLEENSURE BRANDING PATCH — NO NPM REQUIRED
+
+This patch overlays the official KLEENSURE Cleaning Services logo and login cleaning animation onto an existing KLEENSURE project.
+
+BEFORE MERGING:
+1. Close the running local server/browser tab.
+2. Make a backup copy of your current KLEENSURE project folder.
+3. Extract this ZIP directly INTO the ROOT of your existing KLEENSURE folder (the folder that contains admin/, office/, leadman/, client/, auth/, and assets/).
+4. When Windows asks whether to replace files, choose Replace the files in the destination.
+5. Do NOT extract it into a new nested KLEENSURE folder.
+
+Files replaced:
+- auth/auth-login.html
+- assets/css/app.css
+- assets/js/app-shell.js
+- assets/images/kleensure-logo.png
+- assets/images/kleensure-logo.webp (added)
+
+Your Firebase configuration, Firestore rules, user data, admin account, Worker files, and other module JS/HTML files are not part of this patch and will not be overwritten.
+
+After merging, start the local web server as usual (Live Server or START-KLEENSURE.bat). If the old logo remains visible, hard refresh with Ctrl+F5.
