@@ -35,6 +35,7 @@ export function roleHome(role) {
     admin: '../admin/admin-dashboard.html',
     office: '../office/office-dashboard.html',
     leadman: '../leadman/leadman-dashboard.html',
+    crew: '../crew/crew-dashboard.html',
     client: '../client/client-dashboard.html'
   };
   return routes[role] || '../auth/auth-login.html';

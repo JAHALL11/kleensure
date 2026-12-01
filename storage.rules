@@ -1,0 +1,13 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function userRole() { return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role; }
+    function isInventoryManager() { return signedIn() && userRole() in ['admin', 'office']; }
+    match /inventory/{uid}/{allPaths=**} {
+      allow read: if signedIn();
+      allow create, update: if isInventoryManager() && request.resource.size <= 5 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
+      allow delete: if isInventoryManager();
+    }
+  }
+}
