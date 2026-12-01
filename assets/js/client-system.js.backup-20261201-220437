@@ -1,0 +1,154 @@
+import { db } from './app-firebase.js';
+import { $, esc, dateText, toast, statusPill, logActivity } from './app-utils.js';
+import {
+  collection, doc, addDoc, getDocs, getDoc, updateDoc, query, where,
+  orderBy, limit, onSnapshot, serverTimestamp
+} from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js';
+
+const requestsCol = collection(db, 'clientRequests');
+const STATUS_OPTIONS = [
+  ['submitted','Submitted'], ['reviewing','Under review'], ['needs_information','Needs information'],
+  ['quoted','Quotation sent'], ['quote_accepted','Quote accepted'], ['quote_declined','Quote declined'],
+  ['scheduled','Scheduled'], ['in_progress','In progress'], ['completed','Completed'],
+  ['declined','Declined'], ['cancelled','Cancelled']
+];
+const SERVICE_OPTIONS = ['General cleaning','Deep cleaning','Post-construction cleaning','Office cleaning','Commercial cleaning','Residential cleaning','Disinfection / sanitation','Floor care / polishing','Carpet / upholstery cleaning','Window / facade cleaning','Other / custom service'];
+const SCOPE_OPTIONS = ['Dusting and surface wiping','Floor sweeping and mopping','Vacuuming','Restroom cleaning and sanitation','Kitchen / pantry cleaning','Glass and window cleaning','Waste collection','Disinfection / high-touch surfaces','Carpet / upholstery care','Floor scrubbing / polishing','Post-construction debris cleaning','Other / to be assessed'];
+
+function field(name,label,type='text',required=false,extra='') {
+  const req = required ? 'required' : '';
+  const min = type === 'date' ? `min="${new Date().toISOString().slice(0,10)}"` : '';
+  if (type === 'textarea') return `<label class="client-field ${extra}"><span>${label}${required?' *':''}</span><textarea name="${name}" ${req}></textarea></label>`;
+  return `<label class="client-field ${extra}"><span>${label}${required?' *':''}</span><input name="${name}" type="${type}" ${req} ${min} ${type==='number'?'min="0" step="any"':''}></label>`;
+}
+function selectField(name,label,options,required=true,extra='') {
+  return `<label class="client-field ${extra}"><span>${label}${required?' *':''}</span><select name="${name}" ${required?'required':''}><option value="">Select ${label.toLowerCase()}</option>${options.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></label>`;
+}
+function requestForm(session) {
+  const today = new Date().toISOString().slice(0,10);
+  return `<section class="client-hero"><div><span class="eyebrow">KLEENSURE CLIENT SERVICES</span><h2>Tell us what your space needs.</h2><p>Share your site details and cleaning requirements. Our Admin or Office team will review your request and contact you with any questions or a quotation.</p></div><div class="client-hero-mark">K</div></section>
+  <form id="client-request-form" class="client-request-form">
+    <section class="client-form-section"><div class="client-section-heading"><span>01</span><div><h3>Client and contact details</h3><p>Who should our team coordinate with?</p></div></div><div class="client-form-grid">
+      ${field('companyName','Company / organization name','text',true)}${field('contactPerson','Contact person','text',true)}
+      ${field('contactEmail','Contact email','email',true)}${field('contactPhone','Contact number','tel',true)}
+      ${field('alternatePhone','Alternate contact number','tel')}${field('billingName','Billing name (if different)','text')}
+    </div></section>
+    <section class="client-form-section"><div class="client-section-heading"><span>02</span><div><h3>Service location</h3><p>Where should the cleaning service be performed?</p></div></div><div class="client-form-grid">
+      ${field('siteName','Site / property name','text',true)}${field('siteType','Facility type','text',true)}
+      ${field('siteAddress','Complete street address','text',true,'wide')}${field('city','City / municipality','text',true)}${field('province','Province','text',true)}
+      ${field('postalCode','Postal code','text')}${field('siteContact','On-site contact person','text')}${field('siteContactPhone','On-site contact number','tel')}
+    </div></section>
+    <section class="client-form-section"><div class="client-section-heading"><span>03</span><div><h3>Cleaning requirements</h3><p>Help us understand the property and requested work.</p></div></div><div class="client-form-grid">
+      ${selectField('serviceType','Service type',SERVICE_OPTIONS,true,'wide')}${selectField('facilityType','Property category',['Office','Retail / commercial','Residential','Warehouse / industrial','School / education','Healthcare','Hospitality','Construction site','Common area / condominium','Other'])}
+      ${field('approxArea','Approximate floor area (sqm)','number')}${field('floors','Number of floors','number')}${field('rooms','Number of rooms / offices','number')}${field('restrooms','Number of restrooms','number')}
+      ${selectField('frequency','Service frequency',['One-time','Daily','Weekly','Twice a week','Monthly','Quarterly','Custom / to be discussed'])}${selectField('preferredTime','Preferred time',['Morning','Afternoon','Evening','Overnight','Flexible'])}
+      ${field('preferredDate','Preferred start date','date',true)}${selectField('scheduleFlexibility','Schedule flexibility',['Fixed date','Within 3 days','Within 1 week','Flexible / coordinate with office'])}
+    </div><div class="client-check-grid"><p class="client-check-title">Requested cleaning scope (select all that apply)</p>${SCOPE_OPTIONS.map((s,i)=>`<label><input type="checkbox" name="serviceScope" value="${esc(s)}"><span>${esc(s)}</span></label>`).join('')}</div></section>
+    <section class="client-form-section"><div class="client-section-heading"><span>04</span><div><h3>Site conditions and special instructions</h3><p>Any access, safety, or supply details we should know?</p></div></div><div class="client-form-grid">
+      ${selectField('suppliesProvided','Cleaning supplies / equipment',['KLEENSURE to provide','Client will provide','Shared / discuss during assessment'])}${selectField('siteAccess','Site access arrangement',['Open access during service hours','Coordinate with site representative','Security / gate pass required','Restricted access / escort required'])}
+      ${field('accessInstructions','Access, parking, gate pass or entry instructions','textarea',false,'wide')}${field('specialRequirements','Special requirements, sensitive areas or safety considerations','textarea',false,'wide')}
+      ${field('budgetRange','Estimated budget (optional)','text')}${field('additionalNotes','Other information / expectations','textarea',false,'wide')}
+    </div><label class="client-consent"><input type="checkbox" name="accuracyConsent" required><span>I confirm that the information provided is accurate and authorize KLEENSURE Admin / Office personnel to contact me about this service request.</span></label></section>
+    <div class="client-submit-row"><p>Fields marked * are required. Submitting this form does not automatically confirm a booking.</p><button class="btn primary" type="submit">Submit service request <span aria-hidden="true">→</span></button></div>
+  </form>`;
+}
+
+function requestCard(r, activeId='') {
+  return `<button class="client-request-card ${r.id===activeId?'selected':''}" data-request="${esc(r.id)}"><span class="client-request-card-top"><b>${esc(r.serviceType||'Cleaning service')}</b>${statusPill(labelStatus(r.status))}</span><span>${esc(r.siteName||r.companyName||'Service request')}</span><small>${esc(r.siteAddress||'')} · ${dateText(r.createdAt)}</small></button>`;
+}
+function labelStatus(s){return STATUS_OPTIONS.find(x=>x[0]===s)?.[1]||s||'Submitted';}
+function requestSummary(r, staff=false) {
+  return `<div class="client-detail-head"><div><span class="eyebrow">SERVICE REQUEST · ${esc(r.id.slice(0,8).toUpperCase())}</span><h3>${esc(r.serviceType||'Cleaning service')}</h3><p>${esc(r.siteName||r.companyName||'')} · ${esc(r.siteAddress||'')}</p></div>${statusPill(labelStatus(r.status))}</div>
+  <div class="client-detail-grid">
+    <div><small>Client / company</small><b>${esc(r.companyName||r.clientName||'—')}</b></div><div><small>Contact person</small><b>${esc(r.contactPerson||'—')}</b></div>
+    <div><small>Email / phone</small><b>${esc(r.contactEmail||'—')}<br>${esc(r.contactPhone||'—')}</b></div><div><small>Preferred schedule</small><b>${esc(r.preferredDate||'—')} · ${esc(r.preferredTime||'—')}</b></div>
+    <div><small>Frequency</small><b>${esc(r.frequency||'—')}</b></div><div><small>Property</small><b>${esc(r.facilityType||r.siteType||'—')}</b></div>
+    <div><small>Area / floors</small><b>${esc(r.approxArea||'—')} sqm · ${esc(r.floors||'—')} floor(s)</b></div><div><small>Rooms / restrooms</small><b>${esc(r.rooms||'—')} / ${esc(r.restrooms||'—')}</b></div>
+    <div class="wide"><small>Requested scope</small><b>${esc((r.serviceScope||[]).join(' · ')||'To be assessed')}</b></div>
+    <div class="wide"><small>Supplies / access</small><b>${esc(r.suppliesProvided||'—')} · ${esc(r.siteAccess||'—')}</b></div>
+    <div class="wide"><small>Access instructions</small><p>${esc(r.accessInstructions||'None provided')}</p></div>
+    <div class="wide"><small>Special requirements / notes</small><p>${esc([r.specialRequirements,r.additionalNotes].filter(Boolean).join('\n\n')||'None provided')}</p></div>
+  </div>
+  ${r.quoteAmount!==undefined&&r.quoteAmount!==null?`<div class="client-quote"><div><small>Quotation</small><strong>₱${Number(r.quoteAmount).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div><p>${esc(r.quoteNotes||'Please review the quotation and message our office if you have questions.')}</p></div>`:''}
+  ${staff?`<div class="client-staff-actions"><label class="client-field"><span>Request status</span><select id="staff-request-status">${STATUS_OPTIONS.map(([v,t])=>`<option value="${v}" ${r.status===v?'selected':''}>${t}</option>`).join('')}</select></label><label class="client-field"><span>Quotation amount (PHP)</span><input id="staff-quote-amount" type="number" min="0" step="0.01" value="${r.quoteAmount??''}" placeholder="Enter amount"></label><label class="client-field wide"><span>Quotation / office notes</span><textarea id="staff-quote-notes" placeholder="Explain what is included, exclusions, terms or next steps">${esc(r.quoteNotes||'')}</textarea></label><button class="btn primary" id="save-request-update">Save request update</button></div>`:''}
+  ${!staff&&r.status==='quoted'?`<div class="client-decision"><p>Please review the quotation. You can accept it or decline and discuss changes with our team.</p><button class="btn primary" id="accept-quote">Accept quotation</button><button class="btn secondary" id="decline-quote">Decline quotation</button></div>`:''}`;
+}
+
+function conversationPanel(requestId, session, staff=false) {
+  return `<section class="client-conversation"><div class="client-conversation-title"><div><h3>Private conversation</h3><p>Only this client and KLEENSURE Admin / Office can access these messages.</p></div><span class="client-lock">PRIVATE</span></div><div class="client-message-list" id="client-message-list"><p class="muted">Loading messages…</p></div><form class="client-message-compose" id="client-message-form"><textarea name="message" maxlength="4000" required placeholder="Write a message to ${staff?'the client':'KLEENSURE Admin / Office'}…"></textarea><button class="btn primary" type="submit">Send message</button></form></section>`;
+}
+
+async function loadRequestMessages(requestId, session, staff) {
+  const host = $('#client-message-list');
+  if (!host) return;
+  const q = query(collection(db,'clientRequests',requestId,'messages'),orderBy('createdAt','asc'),limit(200));
+  return onSnapshot(q, snap => {
+    host.innerHTML = snap.docs.map(d => { const m=d.data(); return `<article class="client-message ${m.senderUid===session.user.uid?'mine':''}"><p>${esc(m.message)}</p><small>${esc(m.senderName||'KLEENSURE')} · ${dateText(m.createdAt)}</small></article>`; }).join('') || '<p class="muted">No messages yet. Start the conversation here.</p>';
+    host.scrollTop=host.scrollHeight;
+  }, err => { host.innerHTML=`<p class="form-message">Unable to load private messages: ${esc(err.message)}</p>`; });
+}
+
+async function sendMessage(requestId, session, form) {
+  const message = String(new FormData(form).get('message')||'').trim();
+  if (!message) return;
+  const payload={message,senderUid:session.user.uid,senderName:session.profile.displayName||session.user.email,senderRole:session.profile.role,createdAt:serverTimestamp()};
+  try {
+    await addDoc(collection(db,'clientRequests',requestId,'messages'),payload);
+    if (session.profile.role !== 'client') await updateDoc(doc(db,'clientRequests',requestId),{lastMessage:message,lastMessageAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    form.reset();
+  } catch(e) { toast(`Message not sent: ${e.message}`,'error'); }
+}
+
+async function clientRequestRows(uid) {
+  const snap=await getDocs(query(requestsCol,where('clientUid','==',uid),limit(100)));
+  return snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>{const av=a.createdAt?.toMillis?a.createdAt.toMillis():0;const bv=b.createdAt?.toMillis?b.createdAt.toMillis():0;return bv-av;});
+}
+
+export async function renderClientDashboard(session, content) {
+  let rows=[];
+  try { rows=await clientRequestRows(session.user.uid); } catch(e) { console.warn(e); }
+  const open=rows.filter(r=>!['completed','declined','cancelled','quote_declined'].includes(r.status)).length;
+  content.innerHTML=`<section class="client-welcome"><div><span class="eyebrow">CLIENT PORTAL</span><h2>Welcome, ${esc(session.profile.displayName||session.user.email)}</h2><p>Your service requests, quotations and private coordination with KLEENSURE in one place.</p><a class="btn primary" href="./client-requests.html">Create a service request</a></div><div class="client-welcome-art"><span>KS</span><small>CARE · CLEAN · COORDINATE</small></div></section>
+  <div class="client-stats"><article><small>Total requests</small><strong>${rows.length}</strong></article><article><small>Active requests</small><strong>${open}</strong></article><article><small>Quotations to review</small><strong>${rows.filter(r=>r.status==='quoted').length}</strong></article></div>
+  <div class="section-toolbar"><div><h2>Recent service requests</h2><p class="muted">Track progress and continue a private conversation with our team.</p></div><a class="btn secondary" href="./client-requests.html">View all requests</a></div>
+  <div class="client-request-list">${rows.slice(0,5).map(r=>`<a class="client-request-card" href="./client-requests.html?request=${encodeURIComponent(r.id)}"><span class="client-request-card-top"><b>${esc(r.serviceType||'Cleaning service')}</b>${statusPill(labelStatus(r.status))}</span><span>${esc(r.siteName||r.companyName||'Service request')}</span><small>${esc(r.siteAddress||'')} · ${dateText(r.createdAt)}</small></a>`).join('')||'<div class="client-empty"><h3>No service requests yet</h3><p>Submit your first request and our Admin / Office team will get in touch.</p><a class="btn primary" href="./client-requests.html">Request a cleaning service</a></div>'}</div>`;
+}
+
+export async function renderClientRequests(session, content) {
+  let rows=await clientRequestRows(session.user.uid).catch(e=>{toast(e.message,'error');return [];});
+  let selected=rows.find(r=>r.id===new URLSearchParams(location.search).get('request'))||rows[0]||null;
+  content.innerHTML=`<div class="section-toolbar"><div><h2>Service requests</h2><p class="muted">Submit detailed cleaning requirements and follow every update from KLEENSURE.</p></div><button class="btn primary" id="show-request-form">＋ New service request</button></div>
+    <div class="client-request-workspace"><aside class="client-request-sidebar"><h3>My requests</h3><div id="client-request-list">${rows.map(r=>requestCard(r,selected?.id)).join('')||'<p class="muted">No requests submitted yet.</p>'}</div></aside><section class="client-request-main" id="client-request-detail">${selected?requestSummary(selected)+conversationPanel(selected.id,session):'<div class="client-empty"><h3>Start with a service request</h3><p>Fill out your site and cleaning requirements to begin.</p><button class="btn primary" id="empty-new-request">Create request</button></div>'}</section></div><div id="client-request-form-host"></div>`;
+  const showForm=()=>{const host=$('#client-request-form-host',content);host.innerHTML=requestForm(session);host.scrollIntoView({behavior:'smooth',block:'start'});const form=$('#client-request-form',host);form.elements.companyName.value=session.profile.companyName||session.profile.displayName||'';form.elements.contactPerson.value=session.profile.contactPerson||session.profile.displayName||'';form.elements.contactEmail.value=session.user.email||'';form.elements.contactPhone.value=session.profile.phone||'';form.elements.siteAddress.value=session.profile.address||'';form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(form);const scope=fd.getAll('serviceScope');if(!scope.length){toast('Please select at least one cleaning scope.','warning');return;}const payload={clientUid:session.user.uid,clientName:session.profile.displayName||session.user.email,companyName:String(fd.get('companyName')).trim(),contactPerson:String(fd.get('contactPerson')).trim(),contactEmail:String(fd.get('contactEmail')).trim(),contactPhone:String(fd.get('contactPhone')).trim(),alternatePhone:String(fd.get('alternatePhone')||''),billingName:String(fd.get('billingName')||''),siteName:String(fd.get('siteName')).trim(),siteType:String(fd.get('siteType')).trim(),siteAddress:String(fd.get('siteAddress')).trim(),city:String(fd.get('city')).trim(),province:String(fd.get('province')).trim(),postalCode:String(fd.get('postalCode')||''),siteContact:String(fd.get('siteContact')||''),siteContactPhone:String(fd.get('siteContactPhone')||''),serviceType:String(fd.get('serviceType')),facilityType:String(fd.get('facilityType')||''),approxArea:String(fd.get('approxArea')||''),floors:String(fd.get('floors')||''),rooms:String(fd.get('rooms')||''),restrooms:String(fd.get('restrooms')||''),frequency:String(fd.get('frequency')||''),preferredDate:String(fd.get('preferredDate')),preferredTime:String(fd.get('preferredTime')||''),scheduleFlexibility:String(fd.get('scheduleFlexibility')||''),serviceScope:scope,suppliesProvided:String(fd.get('suppliesProvided')||''),siteAccess:String(fd.get('siteAccess')||''),accessInstructions:String(fd.get('accessInstructions')||''),specialRequirements:String(fd.get('specialRequirements')||''),budgetRange:String(fd.get('budgetRange')||''),additionalNotes:String(fd.get('additionalNotes')||''),status:'submitted',createdAt:serverTimestamp(),updatedAt:serverTimestamp(),createdBy:session.user.uid};try{const ref=await addDoc(requestsCol,payload);await logActivity(session,'Submitted client service request',`${payload.serviceType} · ${payload.siteName}`);toast('Service request submitted. Our office will review it.','success');location.href=`./client-requests.html?request=${encodeURIComponent(ref.id)}`;}catch(err){toast(`Unable to submit request: ${err.message}`,'error');}};};
+  $('#show-request-form',content).onclick=showForm;$('#empty-new-request',content)?.addEventListener('click',showForm);
+  let activeMessageUnsub=null;
+  const list=$('#client-request-list',content);
+  list.addEventListener('click',async e=>{const b=e.target.closest('[data-request]');if(!b)return;selected=rows.find(r=>r.id===b.dataset.request);if(!selected)return;list.innerHTML=rows.map(r=>requestCard(r,selected.id)).join('');await showClientDetail();});
+  async function showClientDetail(){
+    const host=$('#client-request-detail',content);if(activeMessageUnsub){activeMessageUnsub();activeMessageUnsub=null;}host.innerHTML=requestSummary(selected)+conversationPanel(selected.id,session);
+    activeMessageUnsub=await loadRequestMessages(selected.id,session,false);
+    const form=$('#client-message-form',host);form.onsubmit=e=>{e.preventDefault();sendMessage(selected.id,session,form);};
+    $('#accept-quote',host)?.addEventListener('click',()=>clientDecision('accepted'));
+    $('#decline-quote',host)?.addEventListener('click',()=>clientDecision('declined'));
+  }
+  async function clientDecision(decision){
+    if(!selected||!confirm(`${decision==='accepted'?'Accept':'Decline'} this quotation?`))return;
+    try{const status=decision==='accepted'?'quote_accepted':'quote_declined';await updateDoc(doc(db,'clientRequests',selected.id),{status,clientDecision:decision,clientDecisionAt:serverTimestamp(),updatedAt:serverTimestamp()});selected.status=status;toast('Your decision has been sent to KLEENSURE.','success');await showClientDetail();}
+    catch(err){toast(err.message,'error');}
+  }
+  if(selected) await showClientDetail();
+}
+
+export async function renderStaffClientRequests(session, content) {
+  let rows=[];
+  try { const snap=await getDocs(query(requestsCol,orderBy('createdAt','desc'),limit(200)));rows=snap.docs.map(d=>({id:d.id,...d.data()})); }
+  catch(e){content.innerHTML=`<div class="client-empty"><h3>Unable to load client requests</h3><p>${esc(e.message)}</p></div>`;return;}
+  let selected=rows[0]||null;
+  content.innerHTML=`<div class="section-toolbar"><div><h2>Client service requests</h2><p class="muted">Review requests, prepare quotations, coordinate schedules and message clients privately.</p></div><span class="client-lock">ADMIN / OFFICE ONLY</span></div><div class="client-request-workspace staff-workspace"><aside class="client-request-sidebar"><h3>All requests <span>${rows.length}</span></h3><div id="staff-request-list">${rows.map(r=>requestCard(r,selected?.id)).join('')||'<p class="muted">No client requests yet.</p>'}</div></aside><section class="client-request-main" id="staff-request-detail">${selected?requestSummary(selected,true)+conversationPanel(selected.id,session,true):'<div class="client-empty"><h3>No service requests yet</h3><p>New client submissions will appear here.</p></div>'}</section></div>`;
+  let activeMessageUnsub=null;
+  const list=$('#staff-request-list',content);
+  list.addEventListener('click',async e=>{const b=e.target.closest('[data-request]');if(!b)return;selected=rows.find(r=>r.id===b.dataset.request);if(!selected)return;list.innerHTML=rows.map(r=>requestCard(r,selected.id)).join('');await showSelected();});
+  async function showSelected(){const host=$('#staff-request-detail',content);if(activeMessageUnsub){activeMessageUnsub();activeMessageUnsub=null;}host.innerHTML=requestSummary(selected,true)+conversationPanel(selected.id,session,true);activeMessageUnsub=await loadRequestMessages(selected.id,session,true);const form=$('#client-message-form',host);form.onsubmit=e=>{e.preventDefault();sendMessage(selected.id,session,form);};$('#save-request-update',host)?.addEventListener('click',async()=>{const status=$('#staff-request-status',host).value;const amountText=$('#staff-quote-amount',host).value;const notes=$('#staff-quote-notes',host).value.trim();const amount=amountText===''?null:Number(amountText);if(amount!==null&&(!Number.isFinite(amount)||amount<0)){toast('Enter a valid quotation amount.','warning');return;}const update={status,quoteNotes:notes,updatedAt:serverTimestamp(),lastUpdatedBy:session.user.uid};if(amount!==null)update.quoteAmount=amount;else update.quoteAmount=null;if(status==='quoted'&&amount===null){toast('Enter the quotation amount before sending a quote.','warning');return;}try{await updateDoc(doc(db,'clientRequests',selected.id),update);selected={...selected,...update,status,quoteAmount:amount};await logActivity(session,'Updated client service request',`${selected.id} · ${status}`);toast('Client request updated.','success');await refreshRows();}catch(err){toast(`Unable to update request: ${err.message}`,'error');}});}
+  async function refreshRows(){const snap=await getDocs(query(requestsCol,orderBy('createdAt','desc'),limit(200)));rows=snap.docs.map(d=>({id:d.id,...d.data()}));list.innerHTML=rows.map(r=>requestCard(r,selected?.id)).join('');selected=rows.find(r=>r.id===selected?.id)||selected;await showSelected();}
+  if(selected)await showSelected();
+}

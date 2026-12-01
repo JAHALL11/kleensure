@@ -1,0 +1,135 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function profile() { return get(userPath(request.auth.uid)).data; }
+    function hasProfile() { return signedIn() && exists(userPath(request.auth.uid)); }
+    function roleIs(r) { return hasProfile() && profile().role == r && profile().status != 'disabled'; }
+    function isAdmin() { return roleIs('admin'); }
+    function isOffice() { return roleIs('office'); }
+    function isLeadman() { return roleIs('leadman'); }
+    function isCrew() { return roleIs('crew'); }
+    function isClient() { return roleIs('client'); }
+    function isStaff() { return isLeadman() || isCrew(); }
+    function isAdminOffice() { return isAdmin() || isOffice(); }
+    function isParticipant(data) { return signedIn() && request.auth.uid in data.participants; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin() || isOffice());
+      allow create: if (isAdmin() && request.resource.data.role in ['office','leadman','crew']) || (signedIn() && request.auth.uid == uid && request.resource.data.role == 'client' && request.resource.data.status == 'active' && request.resource.data.keys().hasOnly(['displayName','companyName','contactPerson','email','phone','alternatePhone','address','accountType','role','status','locationConsent','createdAt']) && request.resource.data.keys().hasAll(['displayName','companyName','contactPerson','email','phone','address','accountType','role','status','createdAt']) && request.resource.data.email is string && request.resource.data.companyName is string && request.resource.data.contactPerson is string);
+      allow update: if isAdmin() || (isOffice() && resource.data.role == 'client' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])) || (signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','phone','address','locationConsent','locationConsentAt','updatedAt']));
+      allow delete: if isAdmin() && uid != request.auth.uid;
+    }
+
+    match /inventory/{id} {
+      allow read: if isAdminOffice() || isStaff();
+      allow create, update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+    match /clients/{uid} {
+      allow read: if isAdminOffice() || (signedIn() && request.auth.uid == uid);
+      allow create: if (isAdminOffice() && request.resource.data.clientUid is string) || (isClient() && request.auth.uid == uid && request.resource.data.clientUid == uid && request.resource.data.keys().hasOnly(['clientUid','clientName','companyName','contactPerson','email','phone','alternatePhone','address','accountType','createdAt']) && request.resource.data.keys().hasAll(['clientUid','clientName','email','phone','address','createdAt']));
+      allow update: if isAdminOffice() || (signedIn() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone','address','updatedAt']));
+      allow delete: if isAdmin();
+    }
+    // Dedicated client service requests. Only Admin / Office and the owning
+    // client can read these records and their private message threads.
+    match /clientRequests/{requestId} {
+      allow read: if isAdminOffice() || (isClient() && resource.data.clientUid == request.auth.uid);
+      allow create: if isClient()
+        && request.resource.data.clientUid == request.auth.uid
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'submitted'
+        && request.resource.data.serviceType is string
+        && request.resource.data.siteAddress is string;
+      allow update: if isAdminOffice()
+        || (isClient()
+          && resource.data.clientUid == request.auth.uid
+          && resource.data.status == 'quoted'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','clientDecision','clientDecisionAt','updatedAt'])
+          && request.resource.data.clientDecision in ['accepted','declined']
+          && ((request.resource.data.clientDecision == 'accepted' && request.resource.data.status == 'quote_accepted') || (request.resource.data.clientDecision == 'declined' && request.resource.data.status == 'quote_declined')));
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        function parentRequest() {
+          return get(/databases/$(database)/documents/clientRequests/$(requestId)).data;
+        }
+        function ownsParentRequest() {
+          return isClient() && parentRequest().clientUid == request.auth.uid;
+        }
+        allow read: if isAdminOffice() || ownsParentRequest();
+        allow create: if request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.message is string
+          && request.resource.data.message.size() > 0
+          && ((isAdminOffice() && request.resource.data.senderRole == profile().role)
+            || (ownsParentRequest() && request.resource.data.senderRole == 'client'));
+        allow update, delete: if false;
+      }
+    }
+
+    match /siteAssignments/{id} {
+      allow read: if isAdminOffice() || (isLeadman() && resource.data.assignedLeadmanUid == request.auth.uid) || (isCrew() && request.auth.uid in resource.data.assignedCrewUids);
+      allow create, update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+    match /leadmanReports/{id} {
+      allow read: if isAdminOffice() || (isStaff() && resource.data.submittedBy == request.auth.uid);
+      allow create: if isStaff() && request.resource.data.submittedBy == request.auth.uid && request.resource.data.submitterRole == profile().role;
+      allow update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+    match /dutyRecords/{id} {
+      allow read: if isAdminOffice() || (isStaff() && (resource.data.staffUid == request.auth.uid || resource.data.leadmanUid == request.auth.uid));
+      allow create: if isStaff() && request.resource.data.staffUid == request.auth.uid && request.resource.data.staffRole == profile().role;
+      allow update: if isAdminOffice() || (isStaff() && resource.data.staffUid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','checkOutAt']));
+      allow delete: if isAdmin();
+    }
+    match /leadmanLocations/{uid} {
+      allow read: if isAdminOffice() || (isStaff() && request.auth.uid == uid);
+      allow create, update: if isStaff() && request.auth.uid == uid && request.resource.data.staffUid == uid;
+      allow delete: if isAdmin() || (isStaff() && request.auth.uid == uid);
+    }
+    match /borrowRecords/{id} {
+      allow read: if isAdminOffice() || (isLeadman() && resource.data.borrowedByUid == request.auth.uid);
+      allow create: if isLeadman() && request.resource.data.borrowedByUid == request.auth.uid && request.resource.data.status == 'Requested';
+      allow update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+    match /returnRecords/{id} {
+      allow read: if isAdminOffice() || (isLeadman() && resource.data.returnedByUid == request.auth.uid);
+      allow create: if isLeadman() && request.resource.data.returnedByUid == request.auth.uid && request.resource.data.status == 'Pending';
+      allow update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+    match /conversations/{conversationId} {
+      allow read: if isAdminOffice() || (resource.data.type == 'client' && isClient() && resource.data.clientUid == request.auth.uid) || (resource.data.type != 'client' && isParticipant(resource.data));
+      allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid && request.auth.uid in request.resource.data.participants && ((request.resource.data.type == 'client' && (isClient() || isAdminOffice())) || (request.resource.data.type == 'internal' && isAdminOffice()) || (request.resource.data.type == 'field' && isStaff()));
+      allow update: if (isAdminOffice() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage','updatedAt','status'])) || (resource.data.type == 'client' && isClient() && resource.data.clientUid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage','updatedAt'])) || (resource.data.type != 'client' && isParticipant(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage','updatedAt']));
+      allow delete: if isAdmin();
+      match /messages/{messageId} {
+        function parent() { return get(/databases/$(database)/documents/conversations/$(conversationId)).data; }
+        allow read: if isAdminOffice() || (parent().type == 'client' && isClient() && parent().clientUid == request.auth.uid) || (parent().type != 'client' && signedIn() && request.auth.uid in parent().participants);
+        allow create: if signedIn() && request.resource.data.senderUid == request.auth.uid && request.resource.data.message is string && ((parent().type == 'client' && (isAdminOffice() || (isClient() && parent().clientUid == request.auth.uid))) || (parent().type != 'client' && (isAdminOffice() || request.auth.uid in parent().participants)));
+        allow update, delete: if false;
+      }
+    }
+    match /notifications/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userUid == request.auth.uid);
+      allow create: if isAdminOffice();
+      allow update: if isAdmin() || (signedIn() && resource.data.userUid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']));
+      allow delete: if isAdmin();
+    }
+    match /activityLogs/{id} {
+      allow read: if isAdmin();
+      allow create: if signedIn() && request.resource.data.actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+    match /serviceHistory/{id} {
+      allow read: if isAdminOffice() || (isClient() && resource.data.clientUid == request.auth.uid);
+      allow create, update: if isAdminOffice();
+      allow delete: if isAdmin();
+    }
+  }
+}

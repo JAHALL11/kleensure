@@ -2,6 +2,7 @@ import { requireRole } from './app-auth.js';
 import { renderShell } from './app-shell.js';
 import { $, esc, dateText, toast, logActivity, statusPill, emptyRow } from './app-utils.js';
 import { db, app, firebaseConfig } from './app-firebase.js';
+import { renderClientDashboard, renderClientRequests, renderStaffClientRequests } from './client-system.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js';
 import { getAuth, createUserWithEmailAndPassword, signOut as secondarySignOut, deleteUser } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js';
 import { collection, doc, addDoc, getDoc, getDocs, updateDoc, deleteDoc, setDoc, query, where, orderBy, limit, onSnapshot, serverTimestamp, runTransaction, writeBatch } from 'https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js';
@@ -9,13 +10,13 @@ import { collection, doc, addDoc, getDoc, getDocs, updateDoc, deleteDoc, setDoc,
 const auth = getAuth(app);
 
 const ROLE_ACCESS={
- 'admin-dashboard':['admin'],'admin-stock-monitoring':['admin'],'admin-recent-clients':['admin'],'admin-client-history':['admin'],'admin-inventory':['admin'],'admin-staff':['admin'],'admin-clients':['admin'],'admin-borrowed-items':['admin'],'admin-returns':['admin'],'admin-assignments':['admin'],'admin-leadman-reports':['admin'],'admin-leadman-locations':['admin'],'admin-duty-monitoring':['admin'],'admin-client-communication':['admin'],'admin-office-communication':['admin'],'admin-notifications':['admin'],'admin-activity-logs':['admin'],
- 'office-dashboard':['office'],'office-stock-monitoring':['office'],'office-recent-clients':['office'],'office-client-history':['office'],'office-inventory':['office'],'office-clients':['office'],'office-borrowed-items':['office'],'office-returns':['office'],'office-assignments':['office'],'office-leadman-reports':['office'],'office-duty-monitoring':['office'],'office-client-communication':['office'],'office-office-communication':['office'],'office-notifications':['office'],'office-leadman-locations':['office'],
+ 'admin-dashboard':['admin'],'admin-client-requests':['admin'],'admin-stock-monitoring':['admin'],'admin-recent-clients':['admin'],'admin-client-history':['admin'],'admin-inventory':['admin'],'admin-staff':['admin'],'admin-clients':['admin'],'admin-borrowed-items':['admin'],'admin-returns':['admin'],'admin-assignments':['admin'],'admin-leadman-reports':['admin'],'admin-leadman-locations':['admin'],'admin-duty-monitoring':['admin'],'admin-client-communication':['admin'],'admin-office-communication':['admin'],'admin-notifications':['admin'],'admin-activity-logs':['admin'],
+ 'office-dashboard':['office'],'office-client-requests':['office'],'office-stock-monitoring':['office'],'office-recent-clients':['office'],'office-client-history':['office'],'office-inventory':['office'],'office-clients':['office'],'office-borrowed-items':['office'],'office-returns':['office'],'office-assignments':['office'],'office-leadman-reports':['office'],'office-duty-monitoring':['office'],'office-client-communication':['office'],'office-office-communication':['office'],'office-notifications':['office'],'office-leadman-locations':['office'],
  'leadman-dashboard':['leadman'],'leadman-my-assignments':['leadman'],'leadman-submit-report':['leadman'],'leadman-duty':['leadman'],'leadman-returns':['leadman'],'leadman-my-equipment':['leadman'],'leadman-messages':['leadman'],'leadman-notifications':['leadman'],
  'crew-dashboard':['crew'],'crew-my-assignments':['crew'],'crew-submit-report':['crew'],'crew-duty':['crew'],'crew-messages':['crew'],'crew-notifications':['crew'],
- 'client-dashboard':['client'],'client-profile':['client'],'client-communication':['client'],'client-service-history':['client'],'client-notifications':['client']
+ 'client-dashboard':['client'],'client-requests':['client'],'client-profile':['client'],'client-communication':['client'],'client-service-history':['client'],'client-notifications':['client']
 };
-const TITLES={'stock-monitoring':'Stock Monitoring','recent-clients':'Recent Clients','client-history':'Client History','dashboard':'Dashboard','inventory':'Inventory','staff':'Staff & Team','clients':'Clients','borrowed-items':'Borrowed Items','returns':'Returns','assignments':'Site Assignments','leadman-reports':'Field Reports','leadman-locations':'Staff Locations','duty-monitoring':'Duty Monitoring','client-communication':'Client Communication','office-communication':'Office Communication','notifications':'Notifications','activity-logs':'Activity Logs','my-assignments':'My Schedule & Sites','submit-report':'Submit Field Report','duty':'Duty & Location','my-equipment':'My Equipment','messages':'Messages','profile':'My Profile','communication':'Communication','service-history':'Service History'};
+const TITLES={'requests':'Service Requests','client-requests':'Client Requests','stock-monitoring':'Stock Monitoring','recent-clients':'Recent Clients','client-history':'Client History','dashboard':'Dashboard','inventory':'Inventory','staff':'Staff & Team','clients':'Clients','borrowed-items':'Borrowed Items','returns':'Returns','assignments':'Site Assignments','leadman-reports':'Field Reports','leadman-locations':'Staff Locations','duty-monitoring':'Duty Monitoring','client-communication':'Client Communication','office-communication':'Office Communication','notifications':'Notifications','activity-logs':'Activity Logs','my-assignments':'My Schedule & Sites','submit-report':'Submit Field Report','duty':'Duty & Location','my-equipment':'My Equipment','messages':'Messages','profile':'My Profile','communication':'Communication','service-history':'Service History'};
 const C=(name)=>collection(db,name);
 async function getRows(name, constraints=[]){const snap=await getDocs(query(C(name),...constraints));return snap.docs.map(d=>({id:d.id,...d.data()}));}
 function panel(title,body,actions=''){return `<section class="panel"><div class="panel-head"><h2>${title}</h2>${actions}</div>${body}</section>`;}
@@ -146,9 +147,9 @@ async function staffPage(session,content){
 }
 
 async function clientsPage(session,content){
- content.innerHTML=`<div class="section-toolbar"><div><h2>Client directory</h2><p class="muted">Create client portal accounts and maintain client records.</p></div><button class="btn primary" id="create-client">＋ Add client</button></div>${panel('Clients',table(['Client','Email','Contact','Status','Added','Actions'],'<tr><td colspan="6" class="empty-cell">Loading clients…</td></tr>'))}`;
- async function refresh(){const rows=await getRows('users');const clients=rows.filter(x=>x.role==='client');$('#table-body',content).innerHTML=clients.map(c=>`<tr><td>${esc(c.displayName||'—')}</td><td>${esc(c.email||'—')}</td><td>${esc(c.phone||'—')}</td><td>${statusPill(c.status||'active')}</td><td>${dateText(c.createdAt)}</td><td><button class="text-btn" data-client-toggle="${c.id}">${c.status==='disabled'?'Enable':'Disable'}</button></td></tr>`).join('')||emptyRow(6);content.querySelectorAll('[data-client-toggle]').forEach(b=>b.onclick=async()=>{let c=clients.find(x=>x.id===b.dataset.clientToggle);await updateDoc(doc(db,'users',c.id),{status:c.status==='disabled'?'active':'disabled'});refresh();});}
- $('#create-client',content).onclick=()=>{const f=openModal(formModal('Create client account',[['displayName','Client / company name'],['email','Email','email'],['password','Temporary password','password'],['phone','Contact number','text',false],['address','Site / billing address','textarea',false]]));f.onsubmit=async e=>{e.preventDefault();const v=values(f);let secondaryApp;try{secondaryApp=initializeApp(firebaseConfig,`client-provision-${Date.now()}`);const a=getAuth(secondaryApp);const cred=await createUserWithEmailAndPassword(a,v.email,v.password);try{await setDoc(doc(db,'users',cred.user.uid),{displayName:v.displayName,email:v.email,phone:v.phone||'',address:v.address||'',role:'client',status:'active',createdAt:serverTimestamp(),createdBy:session.user.uid});await setDoc(doc(db,'clients',cred.user.uid),{clientUid:cred.user.uid,clientName:v.displayName,email:v.email,phone:v.phone||'',address:v.address||'',createdAt:serverTimestamp()});}catch(profileError){await deleteUser(cred.user);throw profileError;}await secondarySignOut(a);$('#modal').remove();toast('Client account created.','success');await logActivity(session,'Created client account',v.email);refresh();}catch(err){toast(err.message,'error');}finally{if(secondaryApp){try{const {deleteApp}=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');await deleteApp(secondaryApp);}catch{}}}};};refresh().catch(e=>toast(e.message,'error'));
+ content.innerHTML=`<div class="section-toolbar"><div><h2>Client directory</h2><p class="muted">Clients create and manage their own independent portal accounts. Admin and Office can review client records and manage account access.</p></div></div>${panel('Registered clients',table(['Client / Company','Email','Contact','Status','Registered','Actions'],'<tr><td colspan="6" class="empty-cell">Loading clients…</td></tr>'))}`;
+ async function refresh(){const rows=await getRows('users');const clients=rows.filter(x=>x.role==='client');$('#table-body',content).innerHTML=clients.map(c=>`<tr><td>${esc(c.companyName||c.displayName||'—')}</td><td>${esc(c.email||'—')}</td><td>${esc(c.phone||'—')}</td><td>${statusPill(c.status||'active')}</td><td>${dateText(c.createdAt)}</td><td><button class="text-btn" data-client-toggle="${c.id}">${c.status==='disabled'?'Enable':'Disable'}</button></td></tr>`).join('')||emptyRow(6);content.querySelectorAll('[data-client-toggle]').forEach(b=>b.onclick=async()=>{const c=clients.find(x=>x.id===b.dataset.clientToggle);if(!c)return;await updateDoc(doc(db,'users',c.id),{status:c.status==='disabled'?'active':'disabled',updatedAt:serverTimestamp()});toast('Client account status updated.','success');refresh();});}
+ refresh().catch(e=>toast(e.message,'error'));
 }
 async function assignmentsPage(session,content,leadOnly=false){
  const role=session.profile.role;
@@ -201,7 +202,7 @@ async function borrowPage(session,content,returnMode=false,myOnly=false){
   content.innerHTML=`<div class="section-toolbar"><div><h2>My equipment</h2><p class="muted">Select equipment or materials, enter quantities only, and submit one request. No site details needed.</p></div></div><div id="equipment-catalog" class="equipment-card-grid">${inventory.map(item=>`<article class="equipment-select-card" data-item="${item.id}"><div class="equipment-photo">${item.imageUrl?`<img src="${esc(item.imageUrl)}" alt="${esc(item.itemName)}">`:`<span>${esc((item.itemName||'E').slice(0,1).toUpperCase())}</span>`}</div><div class="equipment-select-info"><h3>${esc(item.itemName)}</h3><p>${Number(item.quantity||0)} available</p><label>Quantity<input type="number" min="1" max="${Math.max(0,Number(item.quantity||0))}" step="1" value="1" data-qty="${item.id}" ${Number(item.quantity||0)<=0?'disabled':''}></label><button class="btn secondary" type="button" data-add-item="${item.id}" ${Number(item.quantity||0)<=0?'disabled':''}>Add to request</button></div></article>`).join('')||'<div class="empty-state">No equipment or materials are listed in inventory yet.</div>'}</div>${panel('Selected items',`<div id="borrow-selection" class="selection-summary"><p class="muted">No items selected yet.</p></div><button class="btn primary" id="submit-borrow" disabled>Submit selected request</button>`)}${panel('My request history',table(['Item','Quantity','Status','Requested','Decision'],history.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).map(r=>`<tr><td>${esc(r.itemName)}</td><td>${Number(r.quantity||0)}</td><td>${statusPill(r.status)}</td><td>${dateText(r.createdAt)}</td><td>${dateText(r.reviewedAt)}</td></tr>`).join('')))} `;
   const drawSelection=()=>{const list=[...selected.values()];$('#borrow-selection',content).innerHTML=list.length?`<div class="selected-items">${list.map(x=>`<div><b>${esc(x.itemName)}</b><span>${x.quantity} requested</span></div>`).join('')}</div>`:'<p class="muted">No items selected yet.</p>';$('#submit-borrow',content).disabled=!list.length;};
   content.querySelectorAll('[data-add-item]').forEach(b=>b.onclick=()=>{const item=inventory.find(x=>x.id===b.dataset.addItem);const qty=Number(content.querySelector(`[data-qty="${item.id}"]`)?.value||0);if(!Number.isInteger(qty)||qty<1||qty>Number(item.quantity||0)){toast('Enter a quantity within the available stock.','error');return;}selected.set(item.id,{itemId:item.id,itemName:item.itemName,quantity:qty,imageUrl:item.imageUrl||''});drawSelection();toast(`${item.itemName} added to your request.`,'success');});
-  $('#submit-borrow',content).onclick=async()=>{const items=[...selected.values()];if(!items.length)return;try{const batch=writeBatch(db);for(const item of items){const ref=doc(C('borrowRecords'));batch.set(ref,{...item,borrowedByUid:session.user.uid,borrowerName:session.profile.displayName||session.user.email,borrowerRole:role,status:'Requested',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});}await batch.commit();await logActivity(session,'Requested equipment',items.map(x=>`${x.itemName} × ${x.quantity}`).join(', '));toast('Equipment request submitted to the Office.','success');location.reload();}catch(e){toast(e.message,'error');}};
+  $('#submit-borrow',content).onclick=async()=>{const items=[...selected.values()];if(!items.length)return;try{const batch=writeBatch(db);const requestGroupId=doc(C('borrowRecords')).id;for(const item of items){const ref=doc(C('borrowRecords'));batch.set(ref,{...item,requestGroupId,borrowedByUid:session.user.uid,borrowerName:session.profile.displayName||session.user.email,borrowerRole:role,status:'Requested',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});}await batch.commit();await logActivity(session,'Requested equipment',items.map(x=>`${x.itemName} × ${x.quantity}`).join(', '));toast('Equipment request submitted to the Office.','success');location.reload();}catch(e){toast(e.message,'error');}};
   return;
  }
  if(returnMode&&myOnly){
@@ -211,17 +212,117 @@ async function borrowPage(session,content,returnMode=false,myOnly=false){
   content.innerHTML=`<div class="section-toolbar"><div><h2>Request return</h2><p class="muted">Only equipment issued to your account is shown. Select the items and quantities you are returning.</p></div></div><div class="equipment-card-grid">${outstanding.map(b=>{const remaining=Number(b.quantity||0)-Number(b.returnedQuantity||0);return `<article class="equipment-select-card" data-borrow="${b.id}"><div class="equipment-photo">${b.imageUrl?`<img src="${esc(b.imageUrl)}" alt="${esc(b.itemName)}">`:`<span>${esc((b.itemName||'E').slice(0,1).toUpperCase())}</span>`}</div><div class="equipment-select-info"><h3>${esc(b.itemName)}</h3><p>${remaining} unreturned · ${Number(b.quantity||0)} originally issued</p><label>Return quantity<input type="number" min="1" max="${remaining}" step="1" value="${remaining}" data-return-qty="${b.id}"></label><button class="btn secondary" type="button" data-add-return="${b.id}">Add to return</button></div></article>`;}).join('')||'<div class="empty-state">You have no approved equipment awaiting return.</div>'}</div>${panel('Selected returns',`<div id="return-selection" class="selection-summary"><p class="muted">No items selected yet.</p></div><button class="btn primary" id="submit-return" disabled>Submit return request</button>`)}${panel('My return history',table(['Item','Quantity','Status','Requested','Decision'],returns.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).map(r=>`<tr><td>${esc(r.itemName)}</td><td>${Number(r.quantity||0)}</td><td>${statusPill(r.status)}</td><td>${dateText(r.createdAt)}</td><td>${dateText(r.reviewedAt)}</td></tr>`).join('')))} `;
   const draw=()=>{const list=[...selected.values()];$('#return-selection',content).innerHTML=list.length?`<div class="selected-items">${list.map(x=>`<div><b>${esc(x.itemName)}</b><span>${x.quantity} to return</span></div>`).join('')}</div>`:'<p class="muted">No items selected yet.</p>';$('#submit-return',content).disabled=!list.length;};
   content.querySelectorAll('[data-add-return]').forEach(b=>b.onclick=()=>{const record=outstanding.find(x=>x.id===b.dataset.addReturn);const available=Number(record.quantity||0)-Number(record.returnedQuantity||0);const qty=Number(content.querySelector(`[data-return-qty="${record.id}"]`)?.value||0);if(!Number.isInteger(qty)||qty<1||qty>available){toast('Return quantity exceeds the unreturned quantity.','error');return;}selected.set(record.id,{borrowRecordId:record.id,inventoryId:record.inventoryId||'',itemName:record.itemName,quantity:qty,imageUrl:record.imageUrl||''});draw();});
-  $('#submit-return',content).onclick=async()=>{const items=[...selected.values()];if(!items.length)return;try{const batch=writeBatch(db);for(const item of items){const ref=doc(C('returnRecords'));batch.set(ref,{...item,returnedByUid:session.user.uid,returnedByName:session.profile.displayName||session.user.email,condition:'Good',status:'Pending',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});}await batch.commit();await logActivity(session,'Submitted equipment returns',items.map(x=>`${x.itemName} × ${x.quantity}`).join(', '));toast('Return request submitted.','success');location.reload();}catch(e){toast(e.message,'error');}};
+  $('#submit-return',content).onclick=async()=>{const items=[...selected.values()];if(!items.length)return;try{const batch=writeBatch(db);const requestGroupId=doc(C('returnRecords')).id;for(const item of items){const ref=doc(C('returnRecords'));batch.set(ref,{...item,requestGroupId,returnedByUid:session.user.uid,returnedByName:session.profile.displayName||session.user.email,condition:'Good',status:'Pending',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});}await batch.commit();await logActivity(session,'Submitted equipment returns',items.map(x=>`${x.itemName} × ${x.quantity}`).join(', '));toast('Return request submitted.','success');location.reload();}catch(e){toast(e.message,'error');}};
   return;
  }
  const rows=await getRows(coll,canManage?[]:[where(returnMode?'returnedByUid':'borrowedByUid','==',session.user.uid)]).catch(e=>{toast(e.message,'error');return [];});
- const headers=returnMode?['Item','Quantity','Returned by','Status','Requested','Action']:['Item','Quantity','Borrower','Status','Requested','Action'];
- const body=rows.map(r=>returnMode?`<tr><td>${esc(r.itemName)}</td><td>${Number(r.quantity||0)}</td><td>${esc(r.returnedByName||'—')}</td><td>${statusPill(r.status)}</td><td>${dateText(r.createdAt)}</td><td>${canManage&&r.status==='Pending'?`<button class="text-btn" data-return-approve="${r.id}">Accept</button><button class="text-btn danger" data-return-deny="${r.id}">Decline</button>`:'—'}</td></tr>`:`<tr><td>${esc(r.itemName)}</td><td>${Number(r.quantity||0)}</td><td>${esc(r.borrowerName||'—')}</td><td>${statusPill(r.status)}</td><td>${dateText(r.createdAt)}</td><td>${canManage&&r.status==='Requested'?`<button class="text-btn" data-approve="${r.id}">Approve</button><button class="text-btn danger" data-deny="${r.id}">Decline</button>`:'—'}</td></tr>`).join('');
- content.innerHTML=`<div class="section-toolbar"><div><h2>${returnMode?'Return requests':'Borrowed items'}</h2><p class="muted">${returnMode?'Review returns submitted by field staff.':'Review equipment and material requests from Leadmen.'}</p></div></div>${panel(returnMode?'Return requests':'Borrow requests',table(headers,body))}`;
- content.querySelectorAll('[data-approve]').forEach(b=>b.onclick=async()=>{try{const record=rows.find(x=>x.id===b.dataset.approve);const inventoryRef=record.itemId?doc(db,'inventory',record.itemId):null;let resolvedRef=inventoryRef;if(!resolvedRef){const matches=await getDocs(query(C('inventory'),where('itemName','==',record.itemName)));if(matches.size!==1)throw new Error('Could not uniquely identify the inventory item.');resolvedRef=matches.docs[0].ref;}await runTransaction(db,async tx=>{const borrowRef=doc(db,'borrowRecords',record.id);const borrowSnap=await tx.get(borrowRef);const invSnap=await tx.get(resolvedRef);if(!borrowSnap.exists()||borrowSnap.data().status!=='Requested')throw new Error('This request has already been processed.');if(!invSnap.exists())throw new Error('Inventory item no longer exists.');const qty=Number(borrowSnap.data().quantity);const stock=Number(invSnap.data().quantity||0);if(!Number.isInteger(qty)||qty<1||stock<qty)throw new Error('Not enough available stock to approve this request.');tx.update(resolvedRef,{quantity:stock-qty,updatedAt:serverTimestamp()});tx.update(borrowRef,{status:'Approved',inventoryId:resolvedRef.id,reviewedBy:session.user.uid,reviewedAt:serverTimestamp(),updatedAt:serverTimestamp()});});await addDoc(C('notifications'),{userUid:record.borrowedByUid,title:'Equipment request approved',message:`Your request for ${record.itemName} × ${record.quantity} was approved.`,read:false,createdAt:serverTimestamp(),createdBy:session.user.uid});toast('Request approved and inventory updated.','success');location.reload();}catch(e){toast(e.message,'error');}});
- content.querySelectorAll('[data-deny]').forEach(b=>b.onclick=async()=>{try{const record=rows.find(x=>x.id===b.dataset.deny);await updateDoc(doc(db,'borrowRecords',b.dataset.deny),{status:'Declined',reviewedBy:session.user.uid,reviewedAt:serverTimestamp(),updatedAt:serverTimestamp()});await addDoc(C('notifications'),{userUid:record.borrowedByUid,title:'Equipment request update',message:`Your request for ${record.itemName} was declined.`,read:false,createdAt:serverTimestamp(),createdBy:session.user.uid});toast('Request declined.','success');location.reload();}catch(e){toast(e.message,'error');}});
- content.querySelectorAll('[data-return-approve]').forEach(b=>b.onclick=async()=>{try{const record=rows.find(x=>x.id===b.dataset.returnApprove);const invRef=record.inventoryId?doc(db,'inventory',record.inventoryId):null;let resolvedInv=invRef;if(!resolvedInv){const matches=await getDocs(query(C('inventory'),where('itemName','==',record.itemName)));if(matches.size!==1)throw new Error('Could not uniquely identify the inventory item.');resolvedInv=matches.docs[0].ref;}await runTransaction(db,async tx=>{const retRef=doc(db,'returnRecords',record.id);const retSnap=await tx.get(retRef);const invSnap=await tx.get(resolvedInv);const borrowRef=record.borrowRecordId?doc(db,'borrowRecords',record.borrowRecordId):null;const borrowSnap=borrowRef?await tx.get(borrowRef):null;if(!retSnap.exists()||retSnap.data().status!=='Pending')throw new Error('This return has already been processed.');if(!invSnap.exists())throw new Error('Inventory item no longer exists.');const qty=Number(retSnap.data().quantity);if(!Number.isInteger(qty)||qty<1)throw new Error('Invalid return quantity.');if(borrowSnap){if(!borrowSnap.exists())throw new Error('Original borrowing record not found.');const borrowed=borrowSnap.data();const outstanding=Number(borrowed.quantity||0)-Number(borrowed.returnedQuantity||0);if(qty>outstanding)throw new Error('Return quantity exceeds the outstanding borrowed quantity.');const totalReturned=Number(borrowed.returnedQuantity||0)+qty;tx.update(borrowRef,{returnedQuantity:totalReturned,status:totalReturned>=Number(borrowed.quantity||0)?'Returned':'Partially returned',updatedAt:serverTimestamp()});}const condition=String(retSnap.data().condition||'Good').toLowerCase();const restock=!/(damaged|missing|broken|unusable)/.test(condition);if(restock)tx.update(resolvedInv,{quantity:Number(invSnap.data().quantity||0)+qty,updatedAt:serverTimestamp()});tx.update(retRef,{status:'Accepted',reviewedBy:session.user.uid,reviewedAt:serverTimestamp(),updatedAt:serverTimestamp()});});await addDoc(C('notifications'),{userUid:record.returnedByUid,title:'Equipment return accepted',message:`Your return of ${record.itemName} × ${record.quantity} was accepted.`,read:false,createdAt:serverTimestamp(),createdBy:session.user.uid});toast('Return accepted and inventory updated.','success');location.reload();}catch(e){toast(e.message,'error');}});
- content.querySelectorAll('[data-return-deny]').forEach(b=>b.onclick=async()=>{try{await updateDoc(doc(db,'returnRecords',b.dataset.returnDeny),{status:'Declined',reviewedBy:session.user.uid,reviewedAt:serverTimestamp(),updatedAt:serverTimestamp()});toast('Return declined.','success');location.reload();}catch(e){toast(e.message,'error');}});
+ if(!canManage){
+  const headers=returnMode?['Item','Quantity','Status','Requested','Decision']:['Item','Quantity','Status','Requested','Decision'];
+  const body=rows.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).map(r=>`<tr><td>${esc(r.itemName)}</td><td>${Number(r.quantity||0)}</td><td>${statusPill(r.status)}</td><td>${dateText(r.createdAt)}</td><td>${dateText(r.reviewedAt)}</td></tr>`).join('');
+  content.innerHTML=`<div class="section-toolbar"><div><h2>${returnMode?'My return history':'My borrow requests'}</h2></div></div>${panel('Request history',table(headers,body))}`;
+  return;
+ }
+
+ // Group each submission by its shared requestGroupId. Older records without
+ // that field are grouped by requester and Firestore creation second.
+ const grouped=new Map();
+ for(const record of rows){
+  const uid=returnMode?(record.returnedByUid||'unknown'):(record.borrowedByUid||'unknown');
+  const seconds=record.createdAt?.seconds||0;
+  const groupKey=record.requestGroupId?`${uid}__${record.requestGroupId}`:`legacy__${uid}__${seconds}`;
+  if(!grouped.has(groupKey))grouped.set(groupKey,{key:groupKey,uid,name:returnMode?(record.returnedByName||'Unknown staff'):(record.borrowerName||'Unknown staff'),role:record.borrowerRole||'Leadman',createdAt:record.createdAt,records:[]});
+  grouped.get(groupKey).records.push(record);
+ }
+ const groups=[...grouped.values()].sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
+ const pendingGroups=groups.filter(g=>g.records.some(r=>r.status===(returnMode?'Pending':'Requested')));
+ const historyRows=groups.filter(g=>!g.records.some(r=>r.status===(returnMode?'Pending':'Requested')));
+ const groupMarkup=pendingGroups.map((g,index)=>{
+  const pending=g.records.filter(r=>r.status===(returnMode?'Pending':'Requested'));
+  const itemSummary=g.records.map(r=>`${esc(r.itemName)} × ${Number(r.quantity||0)}`).join(' · ');
+  const groupKey=esc(g.key);
+  const title=esc(g.name);
+  return `<article class="panel" style="margin-bottom:14px"><div class="panel-heading" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><h3 style="margin:0">${title}</h3><p class="muted" style="margin:5px 0 0">${g.records.length} item${g.records.length===1?'':'s'} · ${dateText(g.createdAt)}</p></div><span class="status-pill status-pending">${pending.length} pending</span></div><details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600;padding:10px 0">Tap to reveal ${returnMode?'returned':'requested'} items</summary><div class="table-wrap"><table><thead><tr><th>Item</th><th>Quantity</th><th>Status</th></tr></thead><tbody>${g.records.map(r=>`<tr><td>${esc(r.itemName)}</td><td>${Number(r.quantity||0)}</td><td>${statusPill(r.status)}</td></tr>`).join('')}</tbody></table></div></details><div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn secondary" data-bulk-deny="${groupKey}">Decline ${returnMode?'all returns':'all'}</button><button class="btn primary" data-bulk-approve="${groupKey}">${returnMode?'Accept all returns':'Approve all'}</button></div></article>`;
+ }).join('')||'<div class="empty-state">No pending requests.</div>';
+ const historyMarkup=historyRows.length?`<details class="panel" style="margin-top:16px"><summary style="cursor:pointer;font-weight:600">Processed request history (${historyRows.length})</summary><div class="table-wrap"><table><thead><tr><th>Staff</th><th>Items</th><th>Statuses</th><th>Requested</th></tr></thead><tbody>${historyRows.map(g=>`<tr><td>${esc(g.name)}</td><td>${g.records.map(r=>`${esc(r.itemName)} × ${Number(r.quantity||0)}`).join('<br>')}</td><td>${g.records.map(r=>statusPill(r.status)).join(' ')}</td><td>${dateText(g.createdAt)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
+ content.innerHTML=`<div class="section-toolbar"><div><h2>${returnMode?'Return requests':'Borrowed items'}</h2><p class="muted">${returnMode?'Review grouped return requests from each Leadman.':'Review grouped equipment and material requests from each Leadman.'}</p></div></div><section><h3 style="margin:0 0 14px">${returnMode?'Pending return groups':'Pending borrow groups'}</h3>${groupMarkup}</section>${historyMarkup}`;
+
+ content.querySelectorAll('[data-bulk-deny]').forEach(button=>button.onclick=async()=>{
+  const group=grouped.get(button.dataset.bulkDeny);if(!group)return;
+  const pending=group.records.filter(r=>r.status===(returnMode?'Pending':'Requested'));if(!pending.length)return;
+  if(!confirm(`Decline ${pending.length} ${returnMode?'return':'borrow'} item request(s) from ${group.name}?`))return;
+  try{
+   const batch=writeBatch(db);const collectionName=returnMode?'returnRecords':'borrowRecords';
+   for(const record of pending)batch.update(doc(db,collectionName,record.id),{status:'Declined',reviewedBy:session.user.uid,reviewedAt:serverTimestamp(),updatedAt:serverTimestamp()});
+   await batch.commit();
+   await addDoc(C('notifications'),{userUid:group.uid,title:returnMode?'Equipment return update':'Equipment request update',message:`Your ${returnMode?'return':'borrow'} request group (${pending.length} item${pending.length===1?'':'s'}) was declined.`,read:false,createdAt:serverTimestamp(),createdBy:session.user.uid});
+   toast('Request group declined.','success');location.reload();
+  }catch(e){toast(e.message,'error');}
+ });
+
+ content.querySelectorAll('[data-bulk-approve]').forEach(button=>button.onclick=async()=>{
+  const group=grouped.get(button.dataset.bulkApprove);if(!group)return;
+  const pending=group.records.filter(r=>r.status===(returnMode?'Pending':'Requested'));if(!pending.length)return;
+  if(!confirm(`${returnMode?'Accept':'Approve'} all ${pending.length} ${returnMode?'return':'borrow'} item(s) from ${group.name}?`))return;
+  try{
+   const collectionName=returnMode?'returnRecords':'borrowRecords';
+   const inventoryRefs=new Map();
+   for(const record of pending){
+    let ref=(returnMode?record.inventoryId:record.itemId)?doc(db,'inventory',returnMode?record.inventoryId:record.itemId):null;
+    if(!ref){
+     const matches=await getDocs(query(C('inventory'),where('itemName','==',record.itemName)));
+     if(matches.size!==1)throw new Error(`Could not uniquely identify inventory item: ${record.itemName}`);
+     ref=matches.docs[0].ref;
+    }
+    inventoryRefs.set(record.id,ref);
+   }
+   await runTransaction(db,async tx=>{
+    const snapshots=new Map();
+    // Complete all reads before any writes.
+    for(const record of pending){
+     const recordRef=doc(db,collectionName,record.id);
+     const inventoryRef=inventoryRefs.get(record.id);
+     const recordSnap=await tx.get(recordRef);
+     const inventorySnap=await tx.get(inventoryRef);
+     let borrowRef=null,borrowSnap=null;
+     if(returnMode&&record.borrowRecordId){borrowRef=doc(db,'borrowRecords',record.borrowRecordId);borrowSnap=await tx.get(borrowRef);}
+     snapshots.set(record.id,{recordRef,recordSnap,inventoryRef,inventorySnap,borrowRef,borrowSnap});
+    }
+    const stockChanges=new Map();
+    for(const record of pending){
+     const x=snapshots.get(record.id);
+     if(!x.recordSnap.exists()||x.recordSnap.data().status!==(returnMode?'Pending':'Requested'))throw new Error('One or more items have already been processed. Refresh and try again.');
+     if(!x.inventorySnap.exists())throw new Error(`Inventory item no longer exists: ${record.itemName}`);
+     const qty=Number(x.recordSnap.data().quantity);
+     if(!Number.isInteger(qty)||qty<1)throw new Error(`Invalid quantity for ${record.itemName}`);
+     if(returnMode){
+      if(x.borrowRef){
+       if(!x.borrowSnap?.exists())throw new Error(`Original borrowing record not found for ${record.itemName}`);
+       const borrowed=x.borrowSnap.data();
+       const outstanding=Number(borrowed.quantity||0)-Number(borrowed.returnedQuantity||0);
+       if(qty>outstanding)throw new Error(`Return quantity exceeds outstanding quantity for ${record.itemName}`);
+       const totalReturned=Number(borrowed.returnedQuantity||0)+qty;
+       tx.update(x.borrowRef,{returnedQuantity:totalReturned,status:totalReturned>=Number(borrowed.quantity||0)?'Returned':'Partially returned',updatedAt:serverTimestamp()});
+      }
+      const condition=String(x.recordSnap.data().condition||'Good').toLowerCase();
+      if(!/(damaged|missing|broken|unusable)/.test(condition)){
+       const key=x.inventoryRef.path;const current=stockChanges.has(key)?stockChanges.get(key):Number(x.inventorySnap.data().quantity||0);
+       stockChanges.set(key,{ref:x.inventoryRef,quantity:current+qty});
+      }
+      tx.update(x.recordRef,{status:'Accepted',reviewedBy:session.user.uid,reviewedAt:serverTimestamp(),updatedAt:serverTimestamp()});
+     }else{
+      const key=x.inventoryRef.path;const current=stockChanges.has(key)?stockChanges.get(key):Number(x.inventorySnap.data().quantity||0);
+      if(current<qty)throw new Error(`Not enough stock for ${record.itemName}. Available: ${current}, requested: ${qty}`);
+      stockChanges.set(key,{ref:x.inventoryRef,quantity:current-qty});
+      tx.update(x.recordRef,{status:'Approved',inventoryId:x.inventoryRef.id,reviewedBy:session.user.uid,reviewedAt:serverTimestamp(),updatedAt:serverTimestamp()});
+     }
+    }
+    for(const change of stockChanges.values())tx.update(change.ref,{quantity:change.quantity,updatedAt:serverTimestamp()});
+   });
+   await addDoc(C('notifications'),{userUid:group.uid,title:returnMode?'Equipment returns accepted':'Equipment requests approved',message:`All ${pending.length} item(s) in your ${returnMode?'return':'borrow'} request group were ${returnMode?'accepted':'approved'}.`,read:false,createdAt:serverTimestamp(),createdBy:session.user.uid});
+   toast(returnMode?'All returns accepted and inventory updated.':'All requests approved and inventory updated.','success');location.reload();
+  }catch(e){toast(e.message,'error');}
+ });
+
 }
 
 async function dutyPage(session,content){
@@ -392,7 +493,9 @@ async function uploadInventoryImage(file) {
 }
 
 export async function startPage(key){const allowed=ROLE_ACCESS[key];if(!allowed)throw new Error('Unknown page: '+key);const session=await requireRole(allowed);await resumeStaffLocationTracking(session);const slug=key.replace(`${session.profile.role}-`,'');const title=TITLES[slug]||'KLEENSURE';const content=renderShell(session,title,slug);
- if(slug==='dashboard')return dashboard(session,content);
+ if(slug==='dashboard'){if(session.profile.role==='client')return renderClientDashboard(session,content);return dashboard(session,content);}
+ if(slug==='requests')return renderClientRequests(session,content);
+ if(slug==='client-requests')return renderStaffClientRequests(session,content);
  if(slug==='inventory')return inventoryPage(session,content);
  if(slug==='stock-monitoring')return stockMonitoringPage(session,content);
  if(slug==='recent-clients')return recentClientsPage(session,content);
@@ -407,7 +510,7 @@ export async function startPage(key){const allowed=ROLE_ACCESS[key];if(!allowed)
  if(slug==='duty')return dutyPage(session,content);
  if(slug==='leadman-locations')return locationsPage(session,content);
  if(slug==='duty-monitoring')return dutyMonitor(session,content);
- if(slug==='client-communication'||slug==='communication')return communicationPage(session,content,'client');
+ if(slug==='client-communication'||slug==='communication'){if(session.profile.role==='client')return renderClientRequests(session,content);return communicationPage(session,content,'client');}
  if(slug==='messages')return communicationPage(session,content,'field');
  if(slug==='office-communication')return communicationPage(session,content,'internal');
  if(slug==='notifications')return notificationsPage(session,content);

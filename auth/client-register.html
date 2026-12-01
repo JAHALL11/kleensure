@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#10243d">
+  <meta name="description" content="Create your independent KLEENSURE client account">
+  <title>Create Client Account | KLEENSURE</title>
+  <link rel="icon" type="image/png" href="../assets/images/kleensure-logo.png">
+  <link rel="stylesheet" href="../assets/css/app.css">
+  <style>
+    .client-register-wrap{min-height:100vh;display:grid;place-items:center;padding:32px 18px;background:#f3f5f9}
+    .client-register-card{width:min(760px,100%);background:#fff;border:1px solid #e5e9f0;border-radius:22px;padding:clamp(22px,4vw,42px);box-shadow:0 22px 70px rgba(18,36,61,.10)}
+    .client-register-card h1{margin:8px 0}.client-register-intro{color:#64748b;line-height:1.6;margin-bottom:26px}
+    .client-register-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+    .client-register-grid label{display:grid;gap:7px;font-weight:600;color:#344054;font-size:14px}
+    .client-register-grid input,.client-register-grid select{width:100%;min-height:48px;border:1px solid #d8dee8;border-radius:11px;padding:11px 13px;background:#fff;color:#17283f;font:inherit}
+    .client-register-grid .wide{grid-column:1/-1}.client-register-consent{display:flex;gap:10px;align-items:flex-start;margin:20px 0;color:#536174;font-size:13px;line-height:1.5}.client-register-consent input{margin-top:3px}
+    .client-register-actions{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:20px}.client-register-message{min-height:22px;color:#b42318;font-size:13px;margin-top:12px}
+    @media(max-width:600px){.client-register-grid{grid-template-columns:1fr}.client-register-grid .wide{grid-column:auto}.client-register-actions{align-items:stretch;flex-direction:column-reverse}}
+  </style>
+</head>
+<body>
+  <main class="client-register-wrap">
+    <section class="client-register-card">
+      <a href="./auth-login.html" class="eyebrow">← Back to sign in</a>
+      <span class="eyebrow" style="display:block;margin-top:24px">KLEENSURE CLIENT PORTAL</span>
+      <h1>Create your client account</h1>
+      <p class="client-register-intro">Register independently to request cleaning services, receive quotations, track service progress, and communicate privately with our Admin and Office team.</p>
+      <form id="client-register-form" autocomplete="on">
+        <div class="client-register-grid">
+          <label>Company / Business name *<input name="companyName" required maxlength="120" autocomplete="organization" placeholder="Your company or business name"></label>
+          <label>Contact person's full name *<input name="contactPerson" required maxlength="120" autocomplete="name" placeholder="Full name"></label>
+          <label>Email address *<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@company.com"></label>
+          <label>Mobile / contact number *<input name="phone" type="tel" required maxlength="30" autocomplete="tel" placeholder="09XX XXX XXXX"></label>
+          <label>Alternate contact number<input name="alternatePhone" type="tel" maxlength="30" placeholder="Optional"></label>
+          <label>Account type *<select name="accountType" required><option value="">Select account type</option><option value="business">Business / Organization</option><option value="individual">Individual</option><option value="property-manager">Property Manager</option><option value="other">Other</option></select></label>
+          <label class="wide">Billing / Primary business address *<input name="address" required maxlength="300" autocomplete="street-address" placeholder="Building, street, barangay, city, province"></label>
+          <label>Password *<input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters"></label>
+          <label>Confirm password *<input name="confirmPassword" type="password" required minlength="8" autocomplete="new-password" placeholder="Re-enter password"></label>
+        </div>
+        <label class="client-register-consent"><input type="checkbox" name="consent" required><span>I confirm that the information is accurate and agree that KLEENSURE Admin and Office personnel may use these details to respond to my service inquiries and manage my requests. My account is an independent client account, not a staff account.</span></label>
+        <div class="client-register-actions"><span>Already registered? <a href="./auth-login.html">Sign in</a></span><button class="btn primary" id="client-register-submit" type="submit">Create client account →</button></div>
+        <p id="client-register-message" class="client-register-message" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+  </main>
+  <script type="module" src="../assets/js/client-register.js"></script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#10243d">
+  <meta name="description" content="KLEENSURE operations and facility care platform">
+  <title>Sign in | KLEENSURE</title>
+  <link rel="icon" type="image/png" href="../assets/images/kleensure-logo.png">
+  <link rel="preload" as="image" href="../assets/images/kleensure-logo.webp" fetchpriority="high">
+  <link rel="stylesheet" href="../assets/css/app.css">
+</head>
+<body class="login-page">
+  <main class="login-layout">
+    <section class="login-visual" aria-label="KLEENSURE facility care">
+      <div class="login-brand">
+        <img src="../assets/images/kleensure-logo.webp" alt="KLEENSURE Cleaning Services official logo" class="login-logo">
+      </div>
+
+      <div class="visual-copy">
+        <span class="visual-kicker"><i></i> A CLEANER WAY TO WORK</span>
+        <h1>Care that shines.<br><em>Work that flows.</em></h1>
+        <p>Bring your people, sites, supplies, and daily operations together in one clear workspace.</p>
+      </div>
+
+      <div class="cleaning-scene" aria-hidden="true">
+        <div class="scene-halo"></div>
+        <div class="scene-window">
+          <div class="window-topline"></div>
+          <div class="window-pane pane-one"></div>
+          <div class="window-pane pane-two"></div>
+          <div class="window-sheen"></div>
+          <div class="wipe-trail"></div>
+          <div class="window-spark spark-one">✦</div>
+          <div class="window-spark spark-two">✧</div>
+        </div>
+        <div class="scene-squeegee">
+          <span class="squeegee-handle"></span>
+          <span class="squeegee-head"></span>
+        </div>
+        <div class="scene-bottle">
+          <span class="bottle-trigger"></span>
+          <span class="bottle-neck"></span>
+          <span class="bottle-body"><i>✦</i></span>
+        </div>
+        <span class="soap-bubble bubble-one"></span>
+        <span class="soap-bubble bubble-two"></span>
+        <span class="soap-bubble bubble-three"></span>
+        <span class="floating-spark spark-three">✦</span>
+        <span class="floating-spark spark-four">✧</span>
+        <div class="scene-caption"><span class="caption-check">✓</span><span><b>Fresh start, every day</b><small>Everything in its right place</small></span><span class="caption-glint">✦</span></div>
+      </div>
+
+      <div class="visual-footer"><span class="footer-pulse"></span> ONE CONNECTED OPERATIONS WORKSPACE</div>
+    </section>
+
+    <section class="login-panel">
+      <div class="login-panel-inner">
+        <div class="mobile-login-brand">
+          <img src="../assets/images/kleensure-logo.webp" alt="KLEENSURE Cleaning Services official logo">
+        </div>
+        <span class="eyebrow login-eyebrow">SECURE WORKSPACE</span>
+        <h2>Welcome back</h2>
+        <p class="login-intro">Sign in to continue to your KLEENSURE workspace.</p>
+
+        <form id="login-form" class="stack-form">
+          <label for="email">Email address
+            <input id="email" name="email" type="email" autocomplete="username" required placeholder="you@company.com">
+          </label>
+          <label for="password">Password
+            <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="Enter your password">
+          </label>
+          <button class="btn primary login-submit" type="submit">
+            <span>Sign in</span><span class="submit-arrow" aria-hidden="true">→</span>
+          </button>
+          <p id="login-message" class="form-message" aria-live="polite"></p>
+        </form>
+
+        <div class="login-security"><span class="security-icon">⌑</span><span><b>Your workspace is protected</b><small>Use the account provided by your KLEENSURE administrator.</small></span></div>
+        <p class="login-note">Public registration is disabled. For account access, contact an authorized administrator.</p>
+      </div>
+      <div class="login-panel-footer"><span>© <span id="login-year"></span> KLEENSURE</span><span>Built for better care and coordination</span></div>
+    </section>
+  </main>
+
+  <div id="login-progress" class="login-progress" hidden aria-hidden="true">
+    <div class="progress-card" role="status" aria-live="polite">
+      <img src="../assets/images/kleensure-logo.webp" alt="" class="progress-logo">
+      <div class="progress-mini-scene" aria-hidden="true">
+        <span class="mini-window"></span><span class="mini-wiper"></span>
+        <span class="mini-bubble mini-bubble-a"></span><span class="mini-bubble mini-bubble-b"></span>
+        <span class="mini-spark mini-spark-a">✦</span><span class="mini-spark mini-spark-b">✧</span>
+      </div>
+      <span class="progress-kicker">KLEENSURE</span>
+      <h3 id="progress-title">Preparing your workspace</h3>
+      <p id="progress-copy">Polishing things up. Just a moment.</p>
+      <div class="clean-progress-track"><span></span></div>
+      <small class="progress-foot">A little shine before you begin</small>
+    </div>
+  </div>
+
+  <script type="module" src="../assets/js/auth-login.js"></script>
+  <script>document.getElementById('login-year').textContent = new Date().getFullYear();</script>
+</body>
+</html>

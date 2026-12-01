@@ -1,0 +1,46 @@
+# KLEENSURE Dedicated Client Service System
+
+This update adds a dedicated service-request portal for existing KLEENSURE client accounts and a private request inbox for Admin and Office users.
+
+## Included
+
+- Client portal dashboard with request counts and recent requests.
+- Detailed service request form covering client/contact details, service site, property/facility details, cleaning type and scope, approximate area, rooms/floors/restrooms, schedule/frequency, supplies, access instructions, safety/special requirements, budget notes, and consent.
+- Client request history and status tracking.
+- Per-request private real-time messaging.
+- Admin and Office request queue, request detail view, status management, quotation amount/notes, and private replies.
+- Client quotation acceptance or decline.
+- Firestore rules restricting `clientRequests` and their nested `messages` to Admin, Office, and the owning Client. Leadman and Crew have no read/write access.
+- Existing client-account provisioning remains unchanged: Admin/Office create client accounts; public registration is still disabled.
+
+## Firestore data structure
+
+`clientRequests/{requestId}` stores the submitted service details, client UID, status, quotation, and timestamps.
+
+`clientRequests/{requestId}/messages/{messageId}` stores the private message thread for that request.
+
+## Install in an existing local project
+
+Copy the files in this update ZIP into the matching paths under your existing `D:\KLEENSURE` folder, replacing only matching files. Keep a backup of the existing project first.
+
+## Required Firebase step
+
+The new Firestore security rules must be published before using the portal:
+
+1. Open Firebase Console and select project `kleensure-e25f0`.
+2. Open Firestore Database → Rules.
+3. Replace the rules with the included `firestore.rules` file.
+4. Click Publish.
+
+Do not skip this step. The UI alone does not secure client conversations; Firestore rules enforce the role boundary.
+
+## Client accounts
+
+Clients sign in through the existing KLEENSURE login. Existing Admin/Office client-account creation remains the way client accounts are provisioned. Public self-registration has not been enabled.
+
+## Notes / limitations
+
+- This system does not use Firebase Storage and does not require Storage billing.
+- File attachments are not included because the current project does not have a configured secure client-attachment upload service.
+- Submitting a request is not an automatic booking confirmation. Admin/Office must review the request, send a quotation or update its status, and coordinate the schedule.
+- End-to-end Firebase behavior must be verified in the user's own Firebase project after publishing the rules.
