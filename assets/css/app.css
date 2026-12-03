@@ -228,3 +228,11 @@
 .client-feedback-review{margin-top:10px;padding:12px;background:#f8fafc;border:1px solid var(--line);border-radius:10px}
 .client-report-fields textarea{min-height:105px;line-height:1.55}
 @media(max-width:700px){.client-document-actions{flex-direction:column}.client-document-actions button{width:100%}}
+
+
+/* Client-entered cleaning areas and items shown in Admin / Office request details. */
+.client-cleaning-items-wrap{width:100%;overflow-x:auto;margin-top:8px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.client-cleaning-items-table{width:100%;min-width:620px;border-collapse:collapse;font-size:11px}
+.client-cleaning-items-table th{background:#f4f6f9;color:#6d7b90;text-align:left;text-transform:uppercase;font-size:9px;letter-spacing:.04em;padding:9px 10px;border-bottom:1px solid var(--line)}
+.client-cleaning-items-table td{padding:9px 10px;border-bottom:1px solid #edf0f4;color:#35445b;vertical-align:top}
+.client-cleaning-items-table tr:last-child td{border-bottom:0}

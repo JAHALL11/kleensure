@@ -116,30 +116,105 @@ service cloud.firestore {
         );
     }
 
+    function validClientUserProfileCreate(uid, data) {
+      return signedIn()
+        && request.auth.uid == uid
+        && data.role == 'client'
+        && data.status in ['active', 'pending']
+        && data.email == request.auth.token.email
+        && data.keys().hasAll(['displayName', 'email', 'role', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'displayName', 'companyName', 'contactPerson', 'email', 'phone',
+          'alternatePhone', 'address', 'accountType', 'organizationName',
+          'role', 'status', 'locationConsent', 'locationConsentAt',
+          'createdBy', 'createdAt', 'updatedAt', 'uid'
+        ])
+        && (!('uid' in data) || data.uid == uid)
+        && (!('createdBy' in data) || data.createdBy == 'client-self-registration');
+    }
+
+    function validClientProfileCreate(clientId, data) {
+      return isClient()
+        && clientId == request.auth.uid
+        && data.clientUid == request.auth.uid
+        && data.email == request.auth.token.email
+        && data.keys().hasAll(['clientUid', 'clientName', 'email', 'createdAt'])
+        && data.keys().hasOnly([
+          'clientUid', 'clientName', 'displayName', 'email', 'phone',
+          'alternatePhone', 'accountType', 'companyName', 'billingAddress',
+          'source', 'contactPerson', 'address', 'createdAt', 'updatedAt'
+        ])
+        && (!('source' in data) || data.source == 'standalone-client-portal');
+    }
+
     function validClientRequestCreate(data) {
       return isClient()
-        && ('clientUid' in data)
+        && data.clientUid is string
         && data.clientUid == request.auth.uid
-        && (!('createdBy' in data) || data.createdBy == request.auth.uid)
-        && (!('status' in data) || data.status in ['submitted', 'Submitted', 'pending', 'Pending', 'new', 'Requested'])
+        && data.createdBy == request.auth.uid
+        && data.status in ['Pending', 'pending', 'submitted', 'Submitted', 'new', 'Requested']
+        && data.keys().hasAll(['clientUid', 'status', 'createdBy', 'createdAt'])
         && data.keys().hasOnly([
-          'clientUid', 'customerUid', 'createdBy',
-          'clientName', 'customerName', 'clientEmail', 'email',
-          'phone', 'contactNumber', 'contactPerson',
-          'companyName', 'businessName',
-          'serviceType', 'serviceName', 'cleaningType', 'serviceCategory',
-          'siteAddress', 'serviceAddress', 'address', 'propertyAddress',
-          'propertyType', 'siteType', 'areaSize', 'floorArea',
-          'description', 'details', 'additionalNotes', 'notes',
-          'preferredDate', 'preferredTime', 'preferredSchedule',
-          'serviceDate', 'requestedDate', 'date', 'time',
-          'schedule', 'frequency', 'scopeOfWork', 'services',
-          'selectedServices', 'serviceOptions', 'propertySize',
-          'rooms', 'bedrooms', 'bathrooms', 'squareMeters',
-          'attachments', 'attachmentUrls', 'documentUrls',
-          'status', 'requestNumber', 'source',
-          'createdAt', 'updatedAt', 'submittedAt'
-        ]);
+          // Shared identity / contact fields from both client request forms.
+          'clientUid', 'clientName', 'clientEmail', 'clientPhone',
+          'companyName', 'contactPerson', 'contactEmail', 'contactPhone',
+          'alternatePhone', 'billingName',
+          // Site and facility fields.
+          'siteName', 'siteType', 'siteAddress', 'city', 'province',
+          'postalCode', 'siteContact', 'siteContactPhone',
+          'propertyType', 'facilityType',
+          // Size and property details.
+          'areaSqm', 'approxArea', 'floorCount', 'floors', 'roomCount',
+          'rooms', 'restroomCount', 'restrooms',
+          // Service, scope and scheduling fields.
+          'serviceType', 'scope', 'serviceScope', 'cleaningItems', 'serviceFrequency',
+          'frequency', 'preferredDate', 'preferredTime', 'alternativeDate',
+          'scheduleFlexibility',
+          // Access, safety, supply and instruction fields.
+          'onsiteContactName', 'onsiteContactPhone', 'accessInstructions',
+          'parkingInstructions', 'siteOperatingHours', 'siteSafety',
+          'supplyArrangement', 'suppliesProvided', 'siteAccess',
+          'budgetRange', 'specialEquipment', 'specialRequirements',
+          'specialInstructions', 'additionalNotes',
+          // Workflow metadata created by the uploaded portal code.
+          'status', 'clientDecision', 'createdBy', 'createdAt',
+          'updatedAt', 'submittedAt'
+        ])
+        && (!('cleaningItems' in data)
+          || (data.cleaningItems is list && data.cleaningItems.size() <= 60));
+    }
+
+    function clientCanRespondToServiceRequest() {
+      return isClient()
+        && ownsClientData(resource.data)
+        && (
+          (
+            resource.data.status in ['Quoted', 'quoted', 'quote_sent']
+            && (!('clientDecision' in resource.data)
+              || resource.data.clientDecision in ['Pending', 'pending'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'clientDecision', 'clientDecisionAt', 'updatedAt'
+            ])
+            && request.resource.data.clientDecision in [
+              'Accepted', 'Declined', 'accepted', 'declined'
+            ]
+            && request.resource.data.status == resource.data.status
+          )
+          || (
+            resource.data.status in ['quoted', 'quote_sent']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'clientDecision', 'clientDecisionAt', 'updatedAt'
+            ])
+            && request.resource.data.clientDecision in ['accepted', 'declined']
+            && (
+              (request.resource.data.clientDecision == 'accepted'
+                && request.resource.data.status == 'quote_accepted')
+              ||
+              (request.resource.data.clientDecision == 'declined'
+                && request.resource.data.status == 'quote_declined')
+            )
+          )
+        );
     }
 
     // ------------------------------------------------------------
@@ -156,15 +231,7 @@ service cloud.firestore {
 
       allow create: if isAdmin()
         || (isOffice() && request.resource.data.role in ['client', 'Client', 'CLIENT'])
-        || (
-          signedIn()
-          && request.auth.uid == uid
-          && request.resource.data.role in ['client', 'Client', 'CLIENT']
-          && (!('status' in request.resource.data)
-            || request.resource.data.status in ['active', 'pending'])
-          && (!('uid' in request.resource.data)
-            || request.resource.data.uid == uid)
-        );
+        || validClientUserProfileCreate(uid, request.resource.data);
 
       allow update: if isAdmin()
         || (
@@ -199,11 +266,7 @@ service cloud.firestore {
         );
 
       allow create: if isAdminOffice()
-        || (
-          isClient()
-          && clientId == request.auth.uid
-          && ownsClientData(request.resource.data)
-        );
+        || validClientProfileCreate(clientId, request.resource.data);
 
       allow update: if isAdminOffice()
         || (
@@ -213,9 +276,11 @@ service cloud.firestore {
             || ownsClientData(resource.data)
           )
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'displayName', 'name', 'phone', 'contactNumber',
-            'address', 'siteAddress', 'companyName', 'businessName',
-            'updatedAt'
+            // Exact fields updated by the standalone Client Portal profile form.
+            'clientName', 'displayName', 'phone', 'alternatePhone',
+            'accountType', 'companyName', 'billingAddress', 'updatedAt',
+            // Legacy profile labels retained for records created by older builds.
+            'name', 'contactNumber', 'address', 'siteAddress', 'businessName'
           ])
         );
 
@@ -251,22 +316,7 @@ service cloud.firestore {
         || validClientRequestCreate(request.resource.data);
 
       allow update: if isAdminOffice()
-        || (
-          isClient()
-          && ownsClientData(resource.data)
-          && resource.data.status in ['quoted', 'quote_sent']
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'clientDecision', 'clientDecisionAt', 'updatedAt'
-          ])
-          && request.resource.data.clientDecision in ['accepted', 'declined']
-          && (
-            (request.resource.data.clientDecision == 'accepted'
-              && request.resource.data.status == 'quote_accepted')
-            ||
-            (request.resource.data.clientDecision == 'declined'
-              && request.resource.data.status == 'quote_declined')
-          )
-        )
+        || clientCanRespondToServiceRequest()
         || (
           isAssignedLeadman(resource.data)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -410,6 +460,18 @@ service cloud.firestore {
 
         allow update: if isAdminOffice();
         allow delete: if isAdmin();
+      }
+
+      // The staff request workspace checks this path to display client feedback.
+      // The uploaded projects currently read this document but do not write it.
+      match /feedback/{feedbackId} {
+        allow read: if isAdminOffice()
+          || (
+            isClient()
+            && feedbackId == request.auth.uid
+            && ownsServiceRequest(documentId)
+          );
+        allow create, update, delete: if false;
       }
     }
 
@@ -610,13 +672,10 @@ service cloud.firestore {
     // ------------------------------------------------------------
     match /conversations/{conversationId} {
       allow read: if isAdminOffice()
+        || (isClient() && resource.data.clientUid == request.auth.uid)
         || (
-          resource.data.type == 'client'
-          && isClient()
-          && resource.data.clientUid == request.auth.uid
-        )
-        || (
-          resource.data.type != 'client'
+          isStaff()
+          && resource.data.type != 'client'
           && isConversationParticipant(resource.data)
         );
 

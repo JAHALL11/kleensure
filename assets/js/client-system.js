@@ -164,6 +164,19 @@ function staffServiceRequestCard(request, activeId = '') {
   </button>`;
 }
 
+function staffCleaningItemsTable(items = []) {
+  const rows = Array.isArray(items) ? items.filter(item => item && (item.item || item.location)) : [];
+  if (!rows.length) return '<p class="muted">No individual cleaning areas or items were listed by the client.</p>';
+  return `<div class="client-cleaning-items-wrap"><table class="client-cleaning-items-table"><thead><tr><th>Floor / location</th><th>Item / area</th><th>Quantity</th><th>Unit</th><th>Specific details</th></tr></thead><tbody>${rows.map(item => `<tr><td>${esc(item.location || '—')}</td><td><b>${esc(item.item || '—')}</b></td><td>${esc(item.quantity ?? '—')}</td><td>${esc(item.unit || '—')}</td><td>${esc(item.notes || '—')}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function reportDefaultComposition(request) {
+  const locations = [...new Set((Array.isArray(request.cleaningItems) ? request.cleaningItems : [])
+    .map(item => String(item?.location || '').trim()).filter(Boolean))];
+  if (locations.length) return locations.join(', ');
+  return request.floorCount ? `${request.floorCount} FLOOR(S)` : 'AREAS AS LISTED BY CLIENT';
+}
+
 function staffServiceRequestSummary(request) {
   const money = request.quotationAmount === undefined || request.quotationAmount === null || request.quotationAmount === ''
     ? null
@@ -207,7 +220,8 @@ function staffServiceRequestSummary(request) {
     </div>
     <div class="client-detail-grid">
       ${rows.map(([label, value]) => `<div><small>${esc(label)}</small><b>${esc(display(value))}</b></div>`).join('')}
-      <div class="wide"><small>Requested cleaning scope</small><b>${esc(scope || 'Not specified')}</b></div>
+      <div class="wide"><small>General cleaning tasks selected</small><b>${esc(scope || 'Not specified')}</b></div>
+      <div class="wide"><small>Specific areas and items entered by the client</small>${staffCleaningItemsTable(request.cleaningItems || [])}</div>
       <div class="wide"><small>Access / parking instructions</small><p>${esc([request.accessInstructions, request.parkingInstructions].filter(Boolean).join('\n\n') || 'None provided')}</p></div>
       <div class="wide"><small>Safety considerations</small><p>${esc(request.siteSafety || 'None provided')}</p></div>
       <div class="wide"><small>Special equipment</small><p>${esc(request.specialEquipment || 'None specified')}</p></div>
@@ -321,7 +335,13 @@ function reportDefaultProcedures(request) {
 }
 
 function reportDefaultMeasurements(request) {
-  const rows = [];
+  const clientItems = Array.isArray(request.cleaningItems) ? request.cleaningItems : [];
+  const rows = clientItems.filter(item => item && (item.item || item.location)).map(item => {
+    const description = [item.item, item.location, item.notes].filter(Boolean).join(' — ');
+    const quantity = item.quantity === null || item.quantity === undefined || item.quantity === '' ? 'To be confirmed onsite' : item.quantity;
+    return `${description} | ${quantity} | ${item.unit || 'UNIT'}`;
+  });
+  if (rows.length) return rows.join('\n');
   if (request.areaSqm !== null && request.areaSqm !== undefined && request.areaSqm !== '') rows.push(`General service area | ${request.areaSqm} | SQ.M.`);
   if (request.floorCount !== null && request.floorCount !== undefined && request.floorCount !== '') rows.push(`Floors covered | ${request.floorCount} | FLOOR(S)`);
   if (request.roomCount !== null && request.roomCount !== undefined && request.roomCount !== '') rows.push(`Rooms / offices | ${request.roomCount} | PCS`);
@@ -361,7 +381,7 @@ function serviceReportPanelMarkup(request, report = null, feedback = null) {
       <label class="client-field wide"><span>Client / site address</span><input id="report-address" value="${val('attentionAddress', [request.siteAddress, request.city, request.postalCode].filter(Boolean).join(', '))}" maxlength="300"></label>
       <label class="client-field"><span>Service performed</span><input id="report-service-type" value="${val('serviceType', request.serviceType || '')}" maxlength="160"></label>
       <label class="client-field"><span>Site / facility</span><input id="report-site" value="${val('siteName', request.siteName || '')}" maxlength="160"></label>
-      <label class="client-field wide"><span>Floor / area composition</span><input id="report-composition" value="${val('composition', request.floorCount ? `${request.floorCount} FLOOR(S)` : 'AREAS AS VERIFIED ONSITE')}" maxlength="240"></label>
+      <label class="client-field wide"><span>Floor / area composition</span><input id="report-composition" value="${val('composition', reportDefaultComposition(request))}" maxlength="500"></label>
       <label class="client-field wide"><span>Measurements / quantity table — one row per line: Description | Quantity | Unit</span><textarea id="report-measurements" rows="5" placeholder="Carpet | 1,648.73 | SQ.FT.">${val('measurementsText', report?.measurements?.map(row => `${row.description} | ${row.quantity} | ${row.unit}`).join('\n') || reportDefaultMeasurements(request))}</textarea></label>
       <label class="client-field wide"><span>Cleaning activities actually performed — one item per line</span><textarea id="report-procedures" rows="8">${val('proceduresText', report?.procedures?.join('\n') || reportDefaultProcedures(request))}</textarea></label>
       <label class="client-field"><span>Assisted by</span><input id="report-assisted-by" value="${val('assistedBy')}" maxlength="140" placeholder="Printed name"></label>
@@ -396,6 +416,10 @@ function collectServiceReport(request, session, host) {
     serviceType: value('report-service-type'),
     siteName: value('report-site'),
     composition: value('report-composition'),
+    clientCleaningItems: Array.isArray(request.cleaningItems) ? request.cleaningItems.map(item => ({
+      location: String(item.location || ''), item: String(item.item || ''),
+      quantity: item.quantity ?? null, unit: String(item.unit || ''), notes: String(item.notes || '')
+    })) : [],
     measurementsText,
     measurements: parseReportMeasurements(measurementsText),
     proceduresText,
@@ -417,15 +441,18 @@ function printKleensureServiceReport(report, logoUrl) {
   if (!win) { toast('Please allow pop-ups to preview or print the service report.', 'warning'); return; }
   const escHtml = value => esc(value || '—');
   const measurements = (report.measurements || []).map(row => `<tr><td>${escHtml(row.description)}</td><td>${escHtml(row.quantity)}</td><td>${escHtml(row.unit)}</td></tr>`).join('');
+  const clientItems = (report.clientCleaningItems || []).map(item => `<tr><td>${escHtml(item.location)}</td><td>${escHtml(item.item)}</td><td>${escHtml(item.quantity ?? '—')}</td><td>${escHtml(item.unit)}</td><td>${escHtml(item.notes)}</td></tr>`).join('');
   const procedures = (report.procedures || []).map(line => `<li>${escHtml(line)}</li>`).join('');
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escHtml(report.reportNumber)} - KLEENSURE Service Report</title><style>
-    @page{size:A4;margin:16mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#1c293a;font-size:11px;line-height:1.55;margin:0}.sheet{width:100%;max-width:780px;margin:0 auto}.brand{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #e5b52d;padding-bottom:12px;margin-bottom:18px}.brand img{width:210px;max-height:76px;object-fit:contain;object-position:left}.brand-right{text-align:right;color:#667387;font-size:9px}.title{text-align:center;font-weight:800;font-size:16px;letter-spacing:.09em;margin:15px 0}.ref{text-align:right;font-size:9px;color:#59687a}.attention{border-left:3px solid #e5b52d;padding:9px 12px;background:#f8f9fb;margin:15px 0}.intro{margin:12px 0 18px}.section-title{font-weight:800;background:#f4d56b;padding:6px 8px;margin:16px 0 0;text-transform:uppercase;font-size:10px}table{border-collapse:collapse;width:100%;margin:0 0 14px}th,td{border:1px solid #9da7b4;padding:7px 8px;text-align:left}th{background:#f7f8fa;font-size:9px;text-transform:uppercase}td{height:25px}.procedures{padding:10px 14px;border:1px solid #d8dee7}.procedures ul{padding-left:18px;margin:5px 0}.procedures li{margin:3px 0;white-space:pre-wrap}.notes{border:1px solid #d8dee7;padding:10px;min-height:38px;white-space:pre-wrap}.signatures{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:34px}.sig{padding-top:28px;text-align:center;border-top:1px solid #596579}.sig b{display:block;font-size:10px}.sig small{display:block;color:#657287;font-size:9px}.footer{border-top:1px solid #c9d0d9;margin-top:26px;padding-top:9px;text-align:center;color:#647286;font-size:9px}.actions{display:flex;justify-content:flex-end;gap:8px;margin:12px auto;max-width:780px}.actions button{padding:8px 13px;border:0;border-radius:6px;background:#1d4ed8;color:#fff;font-weight:700}@media print{.actions{display:none}.sheet{max-width:none}}
+    @page{size:A4;margin:16mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#1c293a;font-size:11px;line-height:1.55;margin:0}.sheet{width:100%;max-width:780px;margin:0 auto}.brand{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #e5b52d;padding-bottom:12px;margin-bottom:18px}.brand img{width:210px;max-height:76px;object-fit:contain;object-position:left}.brand-right{text-align:right;color:#667387;font-size:9px}.title{text-align:center;font-weight:800;font-size:16px;letter-spacing:.09em;margin:15px 0}.ref{text-align:right;font-size:9px;color:#59687a}.attention{border-left:3px solid #e5b52d;padding:9px 12px;background:#f8f9fb;margin:15px 0}.intro{margin:12px 0 18px}.section-title{font-weight:800;background:#f4d56b;padding:6px 8px;margin:16px 0 0;text-transform:uppercase;font-size:10px}table{border-collapse:collapse;width:100%;margin:0 0 14px}th,td{border:1px solid #9da7b4;padding:7px 8px;text-align:left}th{background:#f7f8fa;font-size:9px;text-transform:uppercase}td{height:25px}.scope-table td{font-size:9px}.procedures{padding:10px 14px;border:1px solid #d8dee7}.procedures ul{padding-left:18px;margin:5px 0}.procedures li{margin:3px 0;white-space:pre-wrap}.notes{border:1px solid #d8dee7;padding:10px;min-height:38px;white-space:pre-wrap}.signatures{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:34px}.sig{padding-top:28px;text-align:center;border-top:1px solid #596579}.sig b{display:block;font-size:10px}.sig small{display:block;color:#657287;font-size:9px}.footer{border-top:1px solid #c9d0d9;margin-top:26px;padding-top:9px;text-align:center;color:#647286;font-size:9px}.actions{display:flex;justify-content:flex-end;gap:8px;margin:12px auto;max-width:780px}.actions button{padding:8px 13px;border:0;border-radius:6px;background:#1d4ed8;color:#fff;font-weight:700}@media print{.actions{display:none}.sheet{max-width:none}}
     </style></head><body><div class="actions"><button onclick="window.print()">Print / Save as PDF</button></div><main class="sheet"><header class="brand"><img src="${logoUrl}" alt="KLEENSURE"><div class="brand-right"><b>CLEANING SERVICES</b><br>Unit 1-B Cabasaan St., Brgy. Central Signal, Taguig City<br>Tel. (02) 8563-1058</div></header>
     <div class="ref">REPORT NO.: ${escHtml(report.reportNumber)}<br>SERVICE DATE: ${escHtml(report.serviceDate)}</div><h1 class="title">CLEANING SERVICE REPORT</h1>
     <section class="attention"><b>ATTENTION:</b> ${escHtml(report.attentionName)}<br><b>COMPANY / ORGANIZATION:</b> ${escHtml(report.companyName)}<br><b>SERVICE SITE:</b> ${escHtml(report.siteName)}<br><b>ADDRESS:</b> ${escHtml(report.attentionAddress)}</section>
     <p class="intro">This is to formally submit our service report for <b>${escHtml(report.serviceType)}</b> conducted at <b>${escHtml(report.siteName)}</b> on <b>${escHtml(report.serviceDate)}</b>.</p>
     <p>KLEENSURE personnel attended to the agreed cleaning scope. The following areas, measurements, and activities are recorded based on the service details verified by the assigned team.</p>
-    <div class="section-title">Composition: ${escHtml(report.composition)}</div><table><thead><tr><th>Description</th><th>Measurement / Quantity</th><th>Unit</th></tr></thead><tbody>${measurements || '<tr><td colspan="3">No measurement details recorded.</td></tr>'}</tbody></table>
+    <div class="section-title">Composition: ${escHtml(report.composition)}</div>
+    <div class="section-title">Client-identified areas and items included in the service</div><table class="scope-table"><thead><tr><th>Floor / Location</th><th>Item / Area to be cleaned</th><th>Quantity</th><th>Unit</th><th>Specific details</th></tr></thead><tbody>${clientItems || '<tr><td colspan="5">No itemized cleaning scope was supplied.</td></tr>'}</tbody></table>
+    <div class="section-title">Verified measurements / quantity</div><table><thead><tr><th>Description</th><th>Measurement / Quantity</th><th>Unit</th></tr></thead><tbody>${measurements || '<tr><td colspan="3">No measurement details recorded.</td></tr>'}</tbody></table>
     <div class="section-title">Cleaning activities performed</div><div class="procedures"><ul>${procedures || '<li>No activities recorded.</li>'}</ul></div>
     <div class="section-title">Completion notes</div><div class="notes">${escHtml(report.completionNotes)}</div>
     <div class="signatures"><div class="sig"><b>ASSISTED BY</b>${escHtml(report.assistedBy)}<small>Printed Name Over Signature</small></div><div class="sig"><b>SUPERVISED BY</b>${escHtml(report.supervisorName)}<small>KLEENSURE SUPERVISOR / LEADMAN<br>Printed Name Over Signature</small></div><div class="sig"><b>ACKNOWLEDGED BY</b>${escHtml(report.acknowledgedBy)}<small>${escHtml(report.acknowledgedPosition)}<br>Client Representative</small></div><div class="sig"><b>DATE ACKNOWLEDGED</b><small>Signature / Date</small></div></div>
@@ -433,20 +460,37 @@ function printKleensureServiceReport(report, logoUrl) {
   win.document.open(); win.document.write(html); win.document.close();
 }
 
-function printKleensureFeedbackForm(request, logoUrl) {
+function printKleensureFeedbackForm(request, logoUrl, report = {}) {
   const win = window.open('', '_blank', 'width=1000,height=800');
-  if (!win) { toast('Please allow pop-ups to print the feedback form.', 'warning'); return; }
+  if (!win) { toast('Please allow pop-ups to print the customer feedback form.', 'warning'); return; }
   const questions = [
-    'Did the KLEENSURE team arrive on time?',
-    'Were the KLEENSURE crew courteous and polite?',
-    'Did the KLEENSURE crew appear professional and neat?',
-    'Did the KLEENSURE crew wear their proper uniform?',
-    'Did the KLEENSURE supervisor inspect the area thoroughly?',
-    'Did the KLEENSURE crew perform the agreed tasks as expected?',
-    'Have you inspected the serviced areas and confirmed there are no broken, damaged, or improperly serviced items?'
+    { letter: 'A', question: 'Did the KLEENSURE crew arrive on time?', type: 'yesno' },
+    { letter: 'B', question: 'Were the KLEENSURE crew courteous and polite?', type: 'yesno' },
+    { letter: 'C', question: 'Did the KLEENSURE crew appear professional and neat?', type: 'yesno' },
+    { letter: 'D', question: 'Did the KLEENSURE crew wear their proper uniform?', type: 'yesno' },
+    { letter: 'E', question: 'Did the KLEENSURE supervisor inspect the area thoroughly?', type: 'yesno' },
+    { letter: 'F', question: 'Was the KLEENSURE crew able to perform their duties as expected?', type: 'rating' },
+    { letter: 'G', question: 'Have you inspected the serviced areas and confirmed that no property was broken, damaged, or lost during the service?', type: 'yesno' },
+    { letter: 'H', question: 'Compared with other cleaning service providers, including doing the cleaning yourself, how would you rate the cleaning of your carpet and upholstery?', type: 'rating' }
   ];
-  const rows = questions.map((question, i) => `<tr><td>${String.fromCharCode(65+i)}. ${esc(question)}</td><td>Yes ____ &nbsp; No ____</td></tr>`).join('');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>KLEENSURE Customer Feedback</title><style>@page{size:A4;margin:17mm}body{font:11px Arial,sans-serif;color:#1c293a;line-height:1.5}.brand{text-align:center;border-bottom:3px solid #e5b52d;padding-bottom:12px}.brand img{width:210px}.title{text-align:center;font-size:15px;margin:18px 0}.meta{background:#f6f8fb;padding:10px;margin:14px 0}table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #cbd2dc;padding:10px 7px;vertical-align:top}td:last-child{width:125px;white-space:nowrap}.line{border-bottom:1px solid #9aa5b5;height:24px}.footer{border-top:1px solid #cbd2dc;margin-top:28px;padding-top:10px;text-align:center;font-size:9px;color:#68768b}.print{float:right;margin:10px 0;padding:8px 14px;background:#1d4ed8;color:#fff;border:0;border-radius:5px}@media print{.print{display:none}}</style></head><body><button class="print" onclick="window.print()">Print / Save as PDF</button><header class="brand"><img src="${logoUrl}" alt="KLEENSURE"><h2>CUSTOMER SATISFACTION AND FEEDBACK FORM</h2></header><p>Dear Valued Customer,<br>Thank you for choosing KLEENSURE. Your feedback helps us improve our cleaning services.</p><div class="meta"><b>Client:</b> ${esc(request.clientName || '')}<br><b>Company:</b> ${esc(request.companyName || '')}<br><b>Service:</b> ${esc(request.serviceType || '')}<br><b>Site:</b> ${esc(request.siteName || '')}<br><b>Service date:</b> ${esc(request.preferredDate || '')}</div><p>Please answer the following questions:</p><table>${rows}</table><p><b>G. Overall satisfaction:</b> &nbsp; Satisfactory ____ &nbsp; Needs Improvement ____ &nbsp; Excellent ____</p><p><b>H. Other KLEENSURE services you may be interested in:</b></p><div class="line"></div><div class="line"></div><p><b>I. Comments and suggestions:</b></p><div class="line"></div><div class="line"></div><div class="line"></div><p><b>Customer name:</b> __________________________________ &nbsp; <b>Date:</b> ______________</p><p><b>Signature:</b> _______________________________________________________________</p><footer class="footer">KLEENSURE CLEANING SERVICES · Unit 1-B Cabasaan St., Brgy. Central Signal, Taguig City · Tel. (02) 8563-1058</footer><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),350));</script></body></html>`;
+  const answerOptions = type => type === 'rating'
+    ? '<span>Excellent ____</span><span>Satisfactory ____</span><span>Needs Improvement ____</span>'
+    : '<span>Yes ____</span><span>No ____</span>';
+  const rows = questions.map(item => `<tr><td class="question"><b>${item.letter}.</b> ${esc(item.question)}</td><td class="answers">${answerOptions(item.type)}</td></tr>`).join('');
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KLEENSURE Customer Satisfaction and Feedback Form</title><style>
+    @page{size:A4;margin:14mm}*{box-sizing:border-box}body{font:10.5px Arial,Helvetica,sans-serif;color:#202a38;line-height:1.45;margin:0}.sheet{max-width:780px;margin:0 auto}.brand{display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:3px solid #e5b52d;padding:0 0 10px}.brand img{width:205px;max-height:66px;object-fit:contain;object-position:left center}.brand-meta{text-align:right;color:#5e6b7c;font-size:9px;line-height:1.5}.document-title{text-align:center;font-size:15px;letter-spacing:.06em;margin:15px 0 12px;color:#1c2a3d}.letter{border:1px solid #d8dee7;padding:13px 15px;margin:0 0 13px}.letter p{margin:0 0 8px}.letter .salutation{font-weight:700}.signature{margin-top:10px}.signature strong{display:block;margin-top:3px}.signature span{color:#5c6878;font-size:9.5px}.client-meta{display:grid;grid-template-columns:1fr 1fr;gap:7px 18px;padding:10px 12px;background:#f6f8fb;border:1px solid #e3e8ef;margin:12px 0}.meta-field{border-bottom:1px solid #adb7c5;padding:2px 0 5px;min-height:22px}.meta-field b{font-size:9px;color:#67758a;text-transform:uppercase;margin-right:5px}.survey-heading{font-size:12px;font-weight:800;margin:13px 0 7px;padding-bottom:5px;border-bottom:1px solid #b8c1cd}.instructions{margin:0 0 8px;color:#596779}.survey{width:100%;border-collapse:collapse}.survey td{border:1px solid #aeb7c3;padding:8px 9px;vertical-align:middle}.survey .question{width:59%}.survey .answers{width:41%;white-space:normal}.answers span{display:inline-block;margin:2px 7px 2px 0;white-space:nowrap;font-size:9.5px}.comments{margin-top:11px}.comments b{display:block;margin-bottom:4px}.writing-line{height:23px;border-bottom:1px solid #aeb7c3}.customer-signature{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:15px;margin-top:17px}.customer-signature div{border-bottom:1px solid #68768a;padding:18px 3px 4px;font-size:9px;color:#67758a}.footer{border-top:1px solid #cbd2dc;margin-top:20px;padding-top:8px;text-align:center;color:#68768b;font-size:8.5px}.print-actions{display:flex;justify-content:flex-end;margin:10px auto;max-width:780px}.print-actions button{border:0;border-radius:5px;background:#1d4ed8;color:#fff;font-weight:700;padding:8px 14px}@media print{.print-actions{display:none}.sheet{max-width:none}}
+  </style></head><body><div class="print-actions"><button onclick="window.print()">Print / Save as PDF</button></div><main class="sheet">
+    <header class="brand"><img src="${logoUrl}" alt="KLEENSURE"><div class="brand-meta"><b>KLEENSURE CLEANING SERVICES</b><br>Unit 1-B Cabasaan St., Brgy. Central Signal, Taguig City<br>Tel. (02) 8563-1058</div></header>
+    <h1 class="document-title">CUSTOMER SATISFACTION AND FEEDBACK FORM</h1>
+    <section class="letter"><p class="salutation">Dear Valued Customer,</p><p>Thank you for choosing KLEENSURE for your professional carpet and upholstery cleaning requirements. We value the trust you place in our team. Every service engagement is an opportunity for us to demonstrate our commitment to quality, dependable service, and continuous improvement.</p><p>Your honest feedback is important to us. It helps us review our performance and continually improve the quality of our cleaning services. We appreciate the opportunity to serve you and look forward to assisting you again.</p><p class="signature">Sincerely yours,<strong>Joey Reyes</strong><span>Chief Executive Officer<br>KLEENSURE Cleaning Services</span></p></section>
+    <section class="client-meta"><div class="meta-field"><b>Client / Company:</b> ${esc(request.companyName || request.clientName || '')}</div><div class="meta-field"><b>Contact Person:</b> ${esc(request.clientName || '')}</div><div class="meta-field"><b>Service:</b> ${esc(request.serviceType || 'Carpet and upholstery cleaning')}</div><div class="meta-field"><b>Service Site:</b> ${esc(request.siteName || '')}</div><div class="meta-field"><b>Service Address:</b> ${esc([request.siteAddress, request.city, request.postalCode].filter(Boolean).join(', '))}</div><div class="meta-field"><b>Service Date:</b> ${esc(report.serviceDate || request.serviceDate || request.preferredDate || '')}</div><div class="meta-field"><b>Service Time:</b> ${esc(request.serviceTime || request.preferredTime || '')}</div></section>
+    <h2 class="survey-heading">CUSTOMER SERVICE EVALUATION</h2><p class="instructions">Please mark the answer that best reflects your experience with the service provided.</p>
+    <table class="survey"><tbody>${rows}</tbody></table>
+    <section class="comments"><b>I. Comments and Suggestions</b><div class="writing-line"></div><div class="writing-line"></div><div class="writing-line"></div><div class="writing-line"></div></section>
+    <p style="margin:13px 0 4px"><b>Machine and equipment inspected by:</b></p><div class="writing-line"></div>
+    <section class="customer-signature"><div>Customer Name</div><div>Signature</div><div>Date</div></section>
+    <footer class="footer">KLEENSURE CLEANING SERVICES · Unit 1-B Cabasaan St., Brgy. Central Signal, Taguig City · Tel. (02) 8563-1058</footer>
+  </main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),350));</script></body></html>`;
   win.document.open(); win.document.write(html); win.document.close();
 }
 
@@ -560,7 +604,7 @@ export async function renderStaffClientRequests(session, content) {
     });
     $('#print-feedback-form', host)?.addEventListener('click', () => {
       const logoUrl = new URL('../assets/images/kleensure-logo.webp', window.location.href).href;
-      printKleensureFeedbackForm(selected, logoUrl);
+      printKleensureFeedbackForm(selected, logoUrl, currentReport || {});
     });
     $('#save-service-report', host)?.addEventListener('click', async event => {
       const button = event.currentTarget;
